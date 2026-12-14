@@ -1,6 +1,9 @@
 package snownee.loquat.mixin;
 
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -17,6 +20,8 @@ import snownee.loquat.duck.AreaManagerContainer;
 public class ServerLevelMixin implements AreaManagerContainer {
 	@Unique
 	private AreaManager loquat$areaManager;
+	@Unique
+	private final Queue<Consumer<AreaManager>> loquat$pendingAreaWrites = new ConcurrentLinkedQueue<>();
 
 	@Override
 	public AreaManager loquat$getAreaManager() {
@@ -26,6 +31,11 @@ public class ServerLevelMixin implements AreaManagerContainer {
 	@Override
 	public void loquat$setAreaManager(AreaManager areaManager) {
 		loquat$areaManager = areaManager;
+	}
+
+	@Override
+	public Queue<Consumer<AreaManager>> loquat$getPendingAreaWrites() {
+		return loquat$pendingAreaWrites;
 	}
 
 	@Inject(at = @At("HEAD"), method = "close")

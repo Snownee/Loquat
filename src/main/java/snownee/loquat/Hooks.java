@@ -1,5 +1,6 @@
 package snownee.loquat;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -57,36 +58,41 @@ public interface Hooks {
 	}
 
 	static void placeInWorld(
-			AreaManager manager,
+			ServerLevel level,
 			BlockPos pos,
-			BlockPos blockPos,
 			List<Area> areas,
 			StructurePlaceSettings settings,
 			Vec3i size) {
 		// The cleanup box has to be local (origin at zero) so that transform() translates it exactly once, and its
 		// corners are rotated just like the blocks, which takes care of the swapped size after a 90 degree rotation.
 		AABB localBox = new AABB(BlockPos.ZERO, BlockPos.ZERO.offset(size));
-		manager.removeAllInside(TransformUtil.transform(settings, pos, localBox));
+		AABB removeBox = TransformUtil.transform(settings, pos, localBox);
+		List<Area> added = new ArrayList<>(areas.size());
+		LoquatStructurePiece piece = LoquatStructurePiece.current();
+		CompoundTag attachedData = piece == null ? null : piece.loquat$getAttachedData();
 		for (Area area : areas) {
 			area = TransformUtil.transform(settings, pos, area);
 			if (settings.getBoundingBox() != null && !AABB.of(settings.getBoundingBox()).contains(area.getOrigin())) {
 				continue;
 			}
-			LoquatStructurePiece piece = LoquatStructurePiece.current();
-			if (piece != null && piece.loquat$getAttachedData() != null) {
-				CompoundTag data = piece.loquat$getAttachedData();
-				if (data.contains("Tags")) {
-					for (Tag tag : data.getList("Tags", Tag.TAG_STRING)) {
+			if (attachedData != null) {
+				if (attachedData.contains("Tags")) {
+					for (Tag tag : attachedData.getList("Tags", Tag.TAG_STRING)) {
 						area.getTags().add(tag.getAsString());
 					}
 				}
-				if (data.contains("Data")) {
-					area.getOrCreateAttachedData().merge(data.getCompound("Data"));
+				if (attachedData.contains("Data")) {
+					area.getOrCreateAttachedData().merge(attachedData.getCompound("Data"));
 				}
 			}
-			// still not sure the difference between pos and blockPos...
-			manager.add(area);
+			added.add(area);
 		}
+		// Structure templates are placed while a worldgen worker thread fills a chunk, so the actual AreaManager
+		// mutation is deferred to the server thread.
+		AreaManager.submit(level, manager -> {
+			manager.removeAllInside(removeBox);
+			added.forEach(manager::add);
+		});
 	}
 
 	static void tickServerPlayer(ServerPlayer player, LoquatServerPlayer loquatPlayer) {

@@ -67,8 +67,7 @@ public class StructureTemplateMixin {
 		if (loquat$areas.isEmpty()) {
 			return;
 		}
-		AreaManager manager = AreaManager.of(serverLevel.getLevel());
-		Hooks.placeInWorld(manager, pos, blockPos, loquat$areas, settings, size);
+		Hooks.placeInWorld(serverLevel.getLevel(), pos, loquat$areas, settings, size);
 	}
 
 	@Inject(method = "fillFromWorld", at = @At("HEAD"))
