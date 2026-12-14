@@ -15,7 +15,7 @@ buildscript {
 
 plugins {
     id "io.freefair.lombok" version "8.4"
-    id "me.shedaniel.unified-publishing" version "0.1.+"
+    id "me.modmuss50.mod-publish-plugin" version "2.+"
 }
 
 apply plugin: 'net.minecraftforge.gradle'
@@ -278,45 +278,38 @@ publishing {
     }
 }
 
-unifiedPublishing {
-    project {
-        displayName = "[Forge $project.supported_version] $project.mod_version"
-        version = realVersion // Optional, Inferred from project by default
-        changelog = file("CHANGELOG.md").exists() ? file("CHANGELOG.md").text : ""
-        releaseType = project.release_type // Optional, use "release", "beta" or "alpha"
-        gameVersions = ["1.20", "1.20.1"]
-        gameLoaders = ["forge", "neoforge"]
+publishMods {
+    file = tasks.jar.archiveFile // ForgeGradle reobfuscates the jar in place via reobfJar
+    changelog = file("CHANGELOG.md").exists() ? file("CHANGELOG.md").text : ""
+    type = ['release': STABLE, 'beta': BETA, 'alpha': ALPHA][project.release_type]
+    modLoaders.add("forge")
+    modLoaders.add("neoforge")
+    displayName = "[Forge $project.supported_version] $project.mod_version"
+    version = realVersion
 
-        mainPublication tasks.jar // Declares the publicated jar
+    curseforge {
+        projectId = "885292"
+        client = true
+        server = true
+        accessToken = providers.environmentVariable("CURSE_TOKEN")
+        minecraftVersions.add("1.20")
+        minecraftVersions.add("1.20.1")
+        requires("kiwi")
+        optional("cloth-config")
+        optional("lychee")
+        optional("kubejs")
+        optional("huge-structure-blocks")
+    }
 
-        if (System.getenv("CURSE_TOKEN") != null) {
-            curseforge {
-                token = System.getenv("CURSE_TOKEN")
-                id = "885292" // Required, must be a string, ID of CurseForge project
-
-                relations { // Optional, Inferred from the relations above by default
-                    depends "kiwi"
-                    optional "cloth-config"
-                    optional "lychee"
-                    optional "kubejs"
-                    optional "huge-structure-blocks"
-                }
-            }
-        }
-
-        if (System.getenv("CURSE_TOKEN") != null) {
-            modrinth {
-                token = System.getenv("MODRINTH_TOKEN")
-                id = "xnn6vBkh" // Required, must be a string, ID of Modrinth project
-
-                relations { // Optional, Inferred from the relations above by default
-                    depends "kiwi"
-                    optional "cloth-config"
-                    optional "lychee"
-                    optional "kubejs"
-                    optional "huge-structure-blocks"
-                }
-            }
-        }
+    modrinth {
+        projectId = "xnn6vBkh"
+        accessToken = providers.environmentVariable("MODRINTH_TOKEN")
+        minecraftVersions.add("1.20")
+        minecraftVersions.add("1.20.1")
+        requires("kiwi")
+        optional("cloth-config")
+        optional("lychee")
+        optional("kubejs")
+        optional("huge-structure-blocks")
     }
 }
