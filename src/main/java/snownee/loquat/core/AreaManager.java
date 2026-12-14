@@ -15,7 +15,6 @@ import org.apache.commons.lang3.mutable.MutableInt;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import com.google.common.base.Preconditions;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 
@@ -75,7 +74,7 @@ public class AreaManager extends SavedData {
 
 	public static AreaManager load(CompoundTag tag) {
 		AreaManager manager = new AreaManager();
-		loadAreas(tag.getList("Areas", Tag.TAG_COMPOUND)).forEach(manager::add);
+		loadAreas(tag.getList("Areas", Tag.TAG_COMPOUND), (area, data) -> manager.add(area));
 		for (Tag t : tag.getList("Events", Tag.TAG_COMPOUND)) {
 			try {
 				AreaEvent event = AreaEvent.deserialize(manager, (CompoundTag) t);
@@ -147,36 +146,55 @@ public class AreaManager extends SavedData {
 
 	public static void loadAreas(ListTag tag, BiConsumer<Area, CompoundTag> consumer) {
 		for (int i = 0; i < tag.size(); i++) {
-			CompoundTag data = tag.getCompound(i);
-			Area.Type<?> type = LoquatRegistries.AREA.get(new ResourceLocation(data.getString("Type")));
-			Area area = type.deserialize(data);
-			if (data.contains("UUID")) {
-				area.setUuid(data.getUUID("UUID"));
-			}
-			if (data.contains("Tags")) {
-				ListTag tags = data.getList("Tags", Tag.TAG_STRING);
-				for (int j = 0; j < tags.size(); j++) {
-					area.getTags().add(tags.getString(j));
+			try {
+				CompoundTag data = tag.getCompound(i);
+				if (!data.contains("Type", Tag.TAG_STRING)) {
+					Loquat.LOGGER.error("Skipping area #{}: missing Type", i);
+					continue;
 				}
-			}
-			if (data.contains("Zones")) {
-				CompoundTag zones = data.getCompound("Zones");
-				for (String name : zones.getAllKeys()) {
-					area.getZones().put(name, Zone.deserialize(zones.getCompound(name)));
+				ResourceLocation typeId = ResourceLocation.tryParse(data.getString("Type"));
+				Area.Type<?> type = typeId == null ? null : LoquatRegistries.AREA.get(typeId);
+				if (type == null) {
+					Loquat.LOGGER.error("Skipping area #{}: unknown Type {}", i, data.getString("Type"));
+					continue;
 				}
+				Area area = type.deserialize(data);
+				if (data.contains("UUID")) {
+					area.setUuid(data.getUUID("UUID"));
+				}
+				if (data.contains("Tags")) {
+					ListTag tags = data.getList("Tags", Tag.TAG_STRING);
+					for (int j = 0; j < tags.size(); j++) {
+						area.getTags().add(tags.getString(j));
+					}
+				}
+				if (data.contains("Zones")) {
+					CompoundTag zones = data.getCompound("Zones");
+					for (String name : zones.getAllKeys()) {
+						area.getZones().put(name, Zone.deserialize(zones.getCompound(name)));
+					}
+				}
+				if (data.contains("Data")) {
+					area.setAttachedData(data.getCompound("Data"));
+				}
+				consumer.accept(area, data);
+			} catch (Exception e) {
+				Loquat.LOGGER.error("Skipping area #{}: failed to load", i, e);
 			}
-			if (data.contains("Data")) {
-				area.setAttachedData(data.getCompound("Data"));
-			}
-			consumer.accept(area, data);
 		}
 	}
 
-	public void add(Area area) {
+	public boolean add(Area area) {
 		Objects.requireNonNull(area.getUuid(), "Area UUID cannot be null");
-		Preconditions.checkState(!map.containsKey(area.getUuid()), "Area UUID already exists: %s", area);
+		if (map.containsKey(area.getUuid())) {
+			Loquat.LOGGER.warn("Skipping area with duplicated UUID: {}", area.getUuid());
+			return false;
+		}
 		Object bounds = area.getBounds();
-		Preconditions.checkState(!boundsCache.contains(bounds), "Area already exists: same bounds");
+		if (boundsCache.contains(bounds)) {
+			Loquat.LOGGER.warn("Skipping area with duplicated bounds: {}", area.getUuid());
+			return false;
+		}
 		areas.add(area);
 		map.put(area.getUuid(), area);
 		boundsCache.add(bounds);
@@ -184,6 +202,7 @@ public class AreaManager extends SavedData {
 			chunkLookup.computeIfAbsent(chunk, c -> Sets.newHashSet()).add(area);
 		});
 		setChanged(List.of(area));
+		return true;
 	}
 
 	public boolean contains(Area area) {
