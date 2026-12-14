@@ -42,11 +42,10 @@ public class CreateCommand {
 	private static int addArea(CommandSourceStack source, Area area) {
 		area.setUuid(UUID.randomUUID());
 		var manager = AreaManager.of(source.getLevel());
-		if (manager.contains(area)) {
+		if (!manager.add(area)) {
 			source.sendFailure(Component.translatable("loquat.command.areaAlreadyExists"));
 			return 0;
 		}
-		manager.add(area);
 		source.sendSuccess(() -> Component.translatable("loquat.command.create.success"), true);
 		return 1;
 	}

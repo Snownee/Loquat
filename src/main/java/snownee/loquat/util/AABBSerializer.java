@@ -17,6 +17,9 @@ public interface AABBSerializer {
 	}
 
 	static AABB read(ListTag doubleList) {
+		if (doubleList.size() < 6) {
+			throw new IllegalArgumentException("Invalid AABB data: expected 6 doubles but got " + doubleList.size());
+		}
 		return new AABB(
 				doubleList.getDouble(0),
 				doubleList.getDouble(1),
