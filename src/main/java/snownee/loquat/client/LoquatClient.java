@@ -96,6 +96,9 @@ public class LoquatClient {
 	}
 
 	public void notifyRestriction(RestrictInstance.RestrictBehavior behavior) {
+		if (!LoquatClientConfig.restrictNotification) {
+			return;
+		}
 		long millis = Util.getMillis();
 		if (LongMath.saturatedSubtract(millis, lastNotifyRestrictionTime) < 5000) {
 			return;
