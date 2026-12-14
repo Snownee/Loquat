@@ -257,8 +257,14 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 	}
 
 	@Override
-	public void applyPostActions(LycheeContext ctx, int times) {
+	public boolean isUnstableContext() {
+		return false;
+	}
+
+	@Override
+	public LycheeContext applyPostActions(LycheeContext ctx, int times) {
 		ctx.enqueueActions(getPostActions(), times, true);
+		return ctx;
 	}
 
 	@Override
