@@ -375,6 +375,11 @@ public class AreaManager extends SavedData {
 		SSyncRestrictionPacket.sync(player);
 	}
 
+	@Nullable
+	public RestrictInstance getRestrictInstance(String playerName) {
+		return restrictions.get(playerName);
+	}
+
 	public RestrictInstance getOrCreateRestrictInstance(String playerName) {
 		return restrictions.computeIfAbsent(playerName, $ -> {
 			RestrictInstance restrictInstance = new RestrictInstance();

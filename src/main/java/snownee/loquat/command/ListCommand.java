@@ -97,8 +97,10 @@ public class ListCommand {
 			}
 			printRestrictions(lines, manager.getFallbackRestriction(), area, "global");
 			if (player != null) {
-				RestrictInstance restrictInstance = manager.getOrCreateRestrictInstance(player.getScoreboardName());
-				printRestrictions(lines, restrictInstance, area, "player");
+				RestrictInstance restrictInstance = manager.getRestrictInstance(player.getScoreboardName());
+				if (restrictInstance != null) {
+					printRestrictions(lines, restrictInstance, area, "player");
+				}
 			}
 			Component info = lines.stream().reduce((a, b) -> a.append("\n").append(b)).orElseGet(Component::empty);
 
