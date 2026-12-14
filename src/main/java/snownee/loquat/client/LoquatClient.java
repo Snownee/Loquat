@@ -121,16 +121,14 @@ public class LoquatClient {
 			clearDebugAreas();
 		}
 		lastDimension = level.dimension();
-		if (normalOutlines.isEmpty() && highlightOutlines.isEmpty() && selections.isEmpty()) {
+		Map<UUID, RenderDebugData> outlines = highlightOutlines.isEmpty() ? normalOutlines : highlightOutlines;
+		if (outlines.isEmpty() && selections.isEmpty()) {
 			return;
 		}
 		long time = level.getGameTime();
 		var context = new RenderDebugContext(matrixStack, bufferSource, time, pos);
-		if (!normalOutlines.isEmpty()) {
-			renderAreas(context, level, player, normalOutlines);
-		}
-		if (!highlightOutlines.isEmpty()) {
-			renderAreas(context, level, player, highlightOutlines);
+		if (!outlines.isEmpty()) {
+			renderAreas(context, level, player, outlines);
 		}
 		if (!selections.isEmpty()) {
 			renderSelections(context, level, selections);
