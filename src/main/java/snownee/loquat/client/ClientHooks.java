@@ -28,7 +28,13 @@ public interface ClientHooks {
 		if (player == null || dimension == null) {
 			return true;
 		}
-		UUID uuid = UUID.fromString(s[3]);
+		UUID uuid;
+		try {
+			uuid = UUID.fromString(s[3]);
+		} catch (IllegalArgumentException e) {
+			// the click value is arbitrary text, a malformed uuid is not worth crashing over
+			return true;
+		}
 		switch (s[1]) {
 			case "highlight" -> {
 				if (!player.level().dimension().location().equals(dimension)) {
