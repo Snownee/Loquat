@@ -2,20 +2,21 @@ package snownee.loquat.placement;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.base.Preconditions;
 
 import it.unimi.dsi.fastutil.Pair;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import snownee.loquat.Loquat;
 
 public class LoquatPlacements {
-	public static final List<Pair<ResourceLocation, LoquatPlacer>> PLACERS = ObjectArrayList.of();
+	// Worldgen reads this list while KubeJS scripts may reload and register a new placer on another thread.
+	public static final List<Pair<ResourceLocation, LoquatPlacer>> PLACERS = new CopyOnWriteArrayList<>();
 	public static final TicketType<ChunkPos> TICKET_TYPE = TicketType.create(Loquat.ID, Comparator.comparingLong(ChunkPos::toLong));
 
 	@Nullable

@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.Stack;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -44,11 +45,13 @@ import snownee.loquat.placement.LoquatPlacer;
 
 public class TreeNodePlacer implements LoquatPlacer {
 
-	private final String structureIdPattern;
+	private final Pattern structureIdPattern;
 	private final Consumer<BuildTreeContext> buildTreeFunction;
 
 	public TreeNodePlacer(String structureIdPattern, Consumer<BuildTreeContext> buildTreeFunction) {
-		this.structureIdPattern = structureIdPattern;
+		// Compiled eagerly so an invalid pattern is reported when the script registers the placer instead of while a
+		// chunk is being generated.
+		this.structureIdPattern = Pattern.compile(structureIdPattern);
 		this.buildTreeFunction = buildTreeFunction;
 	}
 
@@ -61,7 +64,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 
 	@Override
 	public boolean accept(ResourceLocation structureId) {
-		return structureId.toString().matches(structureIdPattern);
+		return structureIdPattern.matcher(structureId.toString()).matches();
 	}
 
 	@Override
