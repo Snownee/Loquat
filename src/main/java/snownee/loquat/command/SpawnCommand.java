@@ -36,12 +36,19 @@ public class SpawnCommand {
 			@Nullable ResourceLocation difficultyId) throws CommandSyntaxException {
 		ResourceLocation spawnerId = ResourceLocationArgument.getId(ctx, "spawner");
 		var source = ctx.getSource();
-		try {
-			Spawner.spawn(spawnerId, difficultyId, source.getLevel(), AreaArgument.getArea(ctx, "area"));
-		} catch (NullPointerException e) {
+		var spawner = LycheeCompat.SPAWNERS.get(spawnerId);
+		if (spawner == null) {
 			source.sendFailure(Component.translatable("loquat.command.spawnerNotExists"));
 			return 0;
 		}
+		if (difficultyId == null) {
+			difficultyId = spawner.difficulty;
+		}
+		if (difficultyId == null || LycheeCompat.DIFFICULTIES.get(difficultyId) == null) {
+			source.sendFailure(Component.translatable("loquat.command.difficultyNotExists"));
+			return 0;
+		}
+		Spawner.spawn(spawnerId, difficultyId, source.getLevel(), AreaArgument.getArea(ctx, "area"));
 		source.sendSuccess(() -> Component.translatable("loquat.command.spawn.success", spawnerId.toString()), true);
 		return 1;
 	}
