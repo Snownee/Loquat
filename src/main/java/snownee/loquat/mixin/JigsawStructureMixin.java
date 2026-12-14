@@ -21,10 +21,7 @@ public class JigsawStructureMixin {
 			Structure.GenerationContext context,
 			CallbackInfoReturnable<Optional<Structure.GenerationStub>> cir) {
 		ResourceLocation key = context.registryAccess().registryOrThrow(Registries.STRUCTURE).getKey((JigsawStructure) (Object) this);
-		if (key == null) {
-			return;
-		}
-		GenerationContextExtension.CACHE.put(context, new GenerationContextExtension(key));
+		GenerationContextExtension.set(context, key);
 	}
 
 }
