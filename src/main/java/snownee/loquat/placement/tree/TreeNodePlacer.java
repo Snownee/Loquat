@@ -157,6 +157,10 @@ public class TreeNodePlacer implements LoquatPlacer {
 		}
 		StructureTemplate.StructureBlockInfo selectedJigsaw = null;
 		for (TreeNode child : node.getChildren()) {
+			if (!hasPool(pools, child, structureId)) {
+				// A broken node costs its own branch, not the whole structure.
+				continue;
+			}
 			String jointName = child.getParentEdge();
 			for (var jigsawBlock : byJointName.get(jointName)) {
 				selectedJigsaw = tryPlaceNode(
@@ -225,9 +229,8 @@ public class TreeNodePlacer implements LoquatPlacer {
 		}
 		StructureTemplatePool pool = pools.getOptional(child.getPool()).orElse(null);
 		if (pool == null) {
-			// A broken tree should cost the branch, not the whole structure.
-			Loquat.LOGGER.error("Unknown template pool {} for joint {} in structure {}, skipping the joint",
-					child.getPool(), child.getParentEdge(), structureId);
+			// Reached by fallback nodes, which are not validated by doPlace.
+			logUnknownPool(child, structureId);
 			return null;
 		}
 		boolean hasAnyTarget = false;
@@ -273,6 +276,19 @@ public class TreeNodePlacer implements LoquatPlacer {
 					child.getPool(), child.getParentEdge(), structureId);
 		}
 		return null;
+	}
+
+	private boolean hasPool(Registry<StructureTemplatePool> pools, TreeNode child, ResourceLocation structureId) {
+		if (pools.containsKey(child.getPool())) {
+			return true;
+		}
+		logUnknownPool(child, structureId);
+		return false;
+	}
+
+	private void logUnknownPool(TreeNode child, ResourceLocation structureId) {
+		Loquat.LOGGER.error("Unknown template pool {} for joint {} in structure {}, skipping the node",
+				child.getPool(), child.getParentEdge(), structureId);
 	}
 
 	private record Step(PoolElementStructurePiece piece, VoxelShape validSpace, BlockPos jointPos, TreeNode node) {
