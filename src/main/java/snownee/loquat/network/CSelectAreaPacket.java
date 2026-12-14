@@ -25,19 +25,22 @@ public class CSelectAreaPacket extends PacketHandler {
 		if (!Objects.requireNonNull(sender).hasPermissions(2)) {
 			return null;
 		}
-		AreaManager manager = AreaManager.of(sender.serverLevel());
 		boolean select = buf.readBoolean();
-		Area area = manager.get(buf.readUUID());
-		if (area == null) {
-			return null;
-		}
-		SelectionManager selections = SelectionManager.of(sender);
-		if (select) {
-			selections.getSelectedAreas().add(area.getUuid());
-		} else {
-			selections.getSelectedAreas().remove(area.getUuid());
-		}
-		return executor.apply(() -> SSyncSelectionPacket.sync(sender));
+		UUID uuid = buf.readUUID();
+		return executor.apply(() -> {
+			AreaManager manager = AreaManager.of(sender.serverLevel());
+			Area area = manager.get(uuid);
+			if (area == null) {
+				return;
+			}
+			SelectionManager selections = SelectionManager.of(sender);
+			if (select) {
+				selections.getSelectedAreas().add(area.getUuid());
+			} else {
+				selections.getSelectedAreas().remove(area.getUuid());
+			}
+			SSyncSelectionPacket.sync(sender);
+		});
 	}
 
 	public static void send(boolean select, UUID uuid) {
