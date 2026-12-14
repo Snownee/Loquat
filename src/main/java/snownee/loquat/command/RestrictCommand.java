@@ -34,15 +34,24 @@ public class RestrictCommand {
 	private static LiteralArgumentBuilder<CommandSourceStack> register(String behavior) {
 		return Commands.literal(behavior)
 				.then(Commands.literal("true")
-						.executes(ctx -> execute(ctx, behavior, false))
+						.executes(ctx -> execute(ctx, behavior, true))
 				)
 				.then(Commands.literal("false")
-						.executes(ctx -> execute(ctx, behavior, true))
+						.executes(ctx -> execute(ctx, behavior, false))
 				);
 	}
 
+	private static StringRange getPlayersRange(CommandContext<CommandSourceStack> ctx) {
+		for (var node : ctx.getNodes()) {
+			if (node.getNode().getName().equals("players")) {
+				return node.getRange();
+			}
+		}
+		throw new IllegalStateException("players argument is missing");
+	}
+
 	private static int execute(CommandContext<CommandSourceStack> ctx, String behavior, boolean value) throws CommandSyntaxException {
-		StringRange playersRange = ctx.getNodes().get(2).getRange();
+		StringRange playersRange = getPlayersRange(ctx);
 		if (playersRange.get(ctx.getInput()).startsWith("@e")) {
 			ctx.getSource().sendFailure(Component.translatable("loquat.command.entitySelectorNotAllowed"));
 			return 0;
