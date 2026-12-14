@@ -2,8 +2,8 @@ package snownee.loquat.mixin;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
@@ -27,13 +27,11 @@ public class PlayerMixin implements LoquatPlayer {
 		return loquat$selection;
 	}
 
-	@Inject(method = "blockActionRestricted", at = @At("HEAD"), cancellable = true)
-	private void loquat$blockActionRestricted(Level level, BlockPos pos, GameType gameMode, CallbackInfoReturnable<Boolean> cir) {
-		if (!gameMode.isCreative() && RestrictInstance.of((Player) (Object) this).isRestricted(
+	@ModifyReturnValue(method = "blockActionRestricted", at = @At("RETURN"))
+	private boolean loquat$blockActionRestricted(boolean original, Level level, BlockPos pos, GameType gameMode) {
+		return original || (!gameMode.isCreative() && RestrictInstance.of((Player) (Object) this).isRestricted(
 				pos,
-				RestrictInstance.RestrictBehavior.DESTROY)) {
-			cir.setReturnValue(true);
-		}
+				RestrictInstance.RestrictBehavior.DESTROY));
 	}
 
 }
