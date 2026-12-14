@@ -36,6 +36,7 @@ public class SpawnMobAreaEvent extends AreaEvent {
 	public SpawnMobAreaEvent(Area area, Spawner spawner, ResourceLocation spawnerId, Difficulty difficulty, ResourceLocation difficultyId) {
 		super(area);
 		Preconditions.checkNotNull(spawner, "Spawner %s not found", spawnerId);
+		Preconditions.checkNotNull(difficulty, "Difficulty %s not found", difficultyId);
 		this.spawnerId = spawnerId;
 		this.spawner = spawner;
 		this.difficultyId = difficultyId;

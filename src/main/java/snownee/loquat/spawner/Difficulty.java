@@ -26,6 +26,15 @@ public class Difficulty {
 		return levels[Mth.clamp(level, 1, levels.length) - 1];
 	}
 
+	public void validate() {
+		if (provider == null) {
+			throw new IllegalArgumentException("Difficulty provider is missing");
+		}
+		if (levels == null || levels.length == 0) {
+			throw new IllegalArgumentException("Difficulty levels are missing");
+		}
+	}
+
 	public interface Provider extends ToIntFunction<ServerLevel> {
 	}
 

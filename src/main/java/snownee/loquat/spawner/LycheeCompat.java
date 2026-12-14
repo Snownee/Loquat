@@ -21,7 +21,9 @@ public class LycheeCompat {
 		return LoquatDataLoader.GSON.fromJson($, Spawner.class);
 	});
 	public static final LoquatDataLoader<Difficulty> DIFFICULTIES = new LoquatDataLoader<>(DIFFICULTY_ID, "loquat_difficulties", $ -> {
-		return LoquatDataLoader.GSON.fromJson($, Difficulty.class);
+		Difficulty difficulty = LoquatDataLoader.GSON.fromJson($, Difficulty.class);
+		difficulty.validate();
+		return difficulty;
 	});
 
 	public static void init() {
