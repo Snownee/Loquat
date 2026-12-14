@@ -73,16 +73,22 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener implem
 
 	@Override
 	protected void apply(Map<ResourceLocation, JsonElement> map, ResourceManager resourceManager, ProfilerFiller profilerFiller) {
-		clear();
+		Map<ResourceLocation, T> loaded = Maps.newHashMap();
 		map.forEach((id, json) -> {
-			if (supportsFragment) {
-				Fragments.INSTANCE.process(json);
-			}
-			T object = parser.apply(json);
-			if (object != null) {
-				objects.put(id, object);
+			try {
+				if (supportsFragment) {
+					Fragments.INSTANCE.process(json);
+				}
+				T object = parser.apply(json);
+				if (object != null) {
+					loaded.put(id, object);
+				}
+			} catch (Exception e) {
+				Loquat.LOGGER.error("Failed to load {}", id, e);
 			}
 		});
+		objects.clear();
+		objects.putAll(loaded);
 	}
 
 	public void clear() {
