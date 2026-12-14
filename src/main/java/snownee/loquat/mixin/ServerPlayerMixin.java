@@ -10,6 +10,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.google.common.collect.Sets;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
@@ -49,10 +51,10 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 		Hooks.tickServerPlayer(player, this);
 	}
 
-	@Inject(method = "teleportTo(DDD)V", at = @At("HEAD"), cancellable = true)
-	private void loquat$teleportTo(double x, double y, double z, CallbackInfo ci) {
-		if (Hooks.teleportServerPlayer((ServerPlayer) (Object) this, this, x, y, z)) {
-			ci.cancel();
+	@WrapMethod(method = "teleportTo(DDD)V")
+	private void loquat$teleportTo(double x, double y, double z, Operation<Void> original) {
+		if (!Hooks.teleportServerPlayer((ServerPlayer) (Object) this, this, x, y, z)) {
+			original.call(x, y, z);
 		}
 	}
 
