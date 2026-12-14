@@ -178,11 +178,13 @@ public interface Hooks {
 		ListTag list = data.getList(key, Tag.TAG_STRING);
 		for (int i = 0; i < list.size(); i++) {
 			String s = list.getString(i);
-			StructureProcessorList processorList = registryAccess.registryOrThrow(Registries.PROCESSOR_LIST)
-					.getOptional(ResourceLocation.tryParse(s))
-					.orElseThrow(() -> {
-						return new IllegalStateException("Unknown processor list: " + s);
-					});
+			ResourceLocation id = ResourceLocation.tryParse(s);
+			StructureProcessorList processorList = id == null ? null : registryAccess.registryOrThrow(Registries.PROCESSOR_LIST).get(id);
+			if (processorList == null) {
+				// A typo in a script tree must not abort chunk generation.
+				Loquat.LOGGER.warn("Unknown processor list {} in piece data {}, skipping", s, key);
+				continue;
+			}
 			processorList.list().forEach(settings::addProcessor);
 		}
 	}
