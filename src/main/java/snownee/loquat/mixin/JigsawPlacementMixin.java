@@ -73,11 +73,11 @@ public class JigsawPlacementMixin {
 			int m,
 			int n,
 			int o) {
-		GenerationContextExtension extension = GenerationContextExtension.CACHE.getIfPresent(context);
-		if (extension == null) {
+		ResourceLocation structureId = GenerationContextExtension.take(context);
+		if (structureId == null) {
 			return;
 		}
-		LoquatPlacer placer = LoquatPlacements.getPlacerFor(extension.structureId());
+		LoquatPlacer placer = LoquatPlacements.getPlacerFor(structureId);
 		if (placer == null) {
 			return;
 		}
@@ -85,7 +85,7 @@ public class JigsawPlacementMixin {
 		AABB aabb = new AABB(k - range, o - range, l - range, k + range + 1, o + range + 1, l + range + 1);
 		VoxelShape defaultValidSpace = Shapes.join(Shapes.create(aabb), Shapes.create(AABB.of(boundingBox)), BooleanOp.ONLY_FIRST);
 		cir.setReturnValue(Optional.of(placer.place(
-				extension.structureId(),
+				structureId,
 				context,
 				defaultStartPos,
 				defaultValidSpace,
