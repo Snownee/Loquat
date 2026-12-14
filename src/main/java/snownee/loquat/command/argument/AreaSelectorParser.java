@@ -189,11 +189,9 @@ public class AreaSelectorParser {
 		String s = this.reader.readString();
 		try {
 			this.uuid = UUID.fromString(s);
-		} catch (IllegalArgumentException var4) {
-			if (s.isEmpty() || s.length() > 16) {
-				this.reader.setCursor(i);
-				throw ERROR_INVALID_NAME_OR_UUID.createWithContext(this.reader);
-			}
+		} catch (IllegalArgumentException e) {
+			this.reader.setCursor(i);
+			throw ERROR_INVALID_NAME_OR_UUID.createWithContext(this.reader);
 		}
 		this.maxResults = 1;
 	}
