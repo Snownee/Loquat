@@ -168,6 +168,7 @@ minecraft {
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 repositories {
+    mavenCentral()
     maven { url = 'https://maven.neoforged.net/releases' }
     maven { url "https://api.modrinth.com/maven" }
     maven {
@@ -216,6 +217,8 @@ dependencies {
     // The userdev artifact is a special name and will get all sorts of transformations applied to it.
     minecraft "net.neoforged:forge:${minecraft_version}-${forge_version}"
     annotationProcessor "org.spongepowered:mixin:${mixin_version}:processor"
+    // Compile against the MixinExtras that Kiwi bundles at runtime
+    compileOnly "io.github.llamalad7:mixinextras-common:0.3.2"
 
     // compile against the JEI API but do not include it at runtime
     compileOnly(fg.deobf("mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"))
