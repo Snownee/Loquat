@@ -20,7 +20,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.debug.DebugRenderer;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.AreaTypes;
@@ -42,6 +44,7 @@ public class LoquatClient {
 	private final RestrictInstance dummyRemoteRestriction = new RestrictInstance();
 	private long lastNotifyRestrictionTime = Long.MIN_VALUE;
 	private final List<String> recentZoneNames = Lists.newArrayList();
+	private ResourceKey<Level> lastDimension;
 
 	private LoquatClient() {
 		renderers.put(AreaTypes.BOX, (ctx, data) -> {
@@ -114,14 +117,20 @@ public class LoquatClient {
 			return;
 		}
 		List<PosSelection> selections = SelectionManager.of(player).getSelections();
-		var outlines = highlightOutlines.isEmpty() ? normalOutlines : highlightOutlines;
-		if (outlines.isEmpty() && selections.isEmpty()) {
+		if (lastDimension != null && !lastDimension.equals(level.dimension())) {
+			clearDebugAreas();
+		}
+		lastDimension = level.dimension();
+		if (normalOutlines.isEmpty() && highlightOutlines.isEmpty() && selections.isEmpty()) {
 			return;
 		}
 		long time = level.getGameTime();
 		var context = new RenderDebugContext(matrixStack, bufferSource, time, pos);
-		if (!outlines.isEmpty()) {
-			renderAreas(context, level, player, outlines);
+		if (!normalOutlines.isEmpty()) {
+			renderAreas(context, level, player, normalOutlines);
+		}
+		if (!highlightOutlines.isEmpty()) {
+			renderAreas(context, level, player, highlightOutlines);
 		}
 		if (!selections.isEmpty()) {
 			renderSelections(context, level, selections);
@@ -195,6 +204,7 @@ public class LoquatClient {
 
 	public void clearDebugAreas() {
 		normalOutlines.clear();
+		highlightOutlines.clear();
 	}
 
 	public RestrictInstance restrictionOf(Player player) {
