@@ -18,8 +18,9 @@ public class DeleteCommand {
 							int count = 0;
 							AreaManager areaManager = AreaManager.of(source.getLevel());
 							for (Area area : AreaArgument.getAreas(ctx, "areas")) {
-								areaManager.remove(area.getUuid());
-								count++;
+								if (areaManager.remove(area.getUuid())) {
+									count++;
+								}
 							}
 							return LoquatCommand.countedSuccess(ctx, "delete", count);
 						})
