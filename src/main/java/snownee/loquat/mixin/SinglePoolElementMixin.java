@@ -5,7 +5,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
+
+import com.llamalad7.mixinextras.sugar.Local;
 
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.level.block.Rotation;
@@ -35,14 +36,13 @@ public class SinglePoolElementMixin {
 			method = "getSettings",
 			at = @At(
 					value = "FIELD",
-					target = "Lnet/minecraft/world/level/levelgen/structure/pools/SinglePoolElement;processors:Lnet/minecraft/core/Holder;"),
-			locals = LocalCapture.CAPTURE_FAILHARD)
+					target = "Lnet/minecraft/world/level/levelgen/structure/pools/SinglePoolElement;processors:Lnet/minecraft/core/Holder;"))
 	private void loquat$highPriorityAddProcessors(
 			Rotation rotation,
 			BoundingBox boundingBox,
 			boolean bl,
 			CallbackInfoReturnable<StructurePlaceSettings> cir,
-			StructurePlaceSettings settings) {
+			@Local StructurePlaceSettings settings) {
 		Pair<LoquatStructurePiece, RegistryAccess> pair = LoquatStructurePiece.CURRENT.get();
 		if (pair != null && pair.getLeft().loquat$getAttachedData() != null) {
 			Hooks.addDynamicProcessors(settings, pair.getRight(), pair.getLeft().loquat$getAttachedData(), "HighPriorityProcessors");
