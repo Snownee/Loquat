@@ -52,13 +52,6 @@
 				"dir": "PLAY_TO_CLIENT",
 				"value": "sync_restriction"
 			}
-		},
-		{
-			"target": "snownee.loquat.network.SSyncSelectionPacket",
-			"data": {
-				"dir": "PLAY_TO_CLIENT",
-				"value": "sync_selection"
-			}
 		}
 	]
 }
