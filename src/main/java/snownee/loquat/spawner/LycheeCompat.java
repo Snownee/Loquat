@@ -17,7 +17,11 @@ public class LycheeCompat {
 	public static final LoquatDataLoader<Spawner> SPAWNERS = new LoquatDataLoader<>(
 			SPAWNER_ID, "loquat_spawners", $ -> LoquatDataLoader.GSON.fromJson($, Spawner.class));
 	public static final LoquatDataLoader<Difficulty> DIFFICULTIES = new LoquatDataLoader<>(
-			DIFFICULTY_ID, "loquat_difficulties", $ -> LoquatDataLoader.GSON.fromJson($, Difficulty.class));
+			DIFFICULTY_ID, "loquat_difficulties", $ -> {
+				Difficulty difficulty = LoquatDataLoader.GSON.fromJson($, Difficulty.class);
+				difficulty.validate();
+				return difficulty;
+			});
 
 	public static void init() {
 		SPAWNERS.supportsFragment = true;
