@@ -19,7 +19,7 @@ public class Spawner {
 		public float wait;
 		public int timeout;
 		public ContextualHolder contextual = EMPTY_CONDITIONS;
-		public PostAction[] post;
+		public PostAction[] post = new PostAction[0];
 	}
 
 	public static void spawn(ResourceLocation spawnerId, @Nullable ResourceLocation difficultyId, ServerLevel world, Area area) {
