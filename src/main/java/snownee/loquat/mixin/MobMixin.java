@@ -6,7 +6,8 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Mob;
@@ -31,18 +32,14 @@ public class MobMixin implements LoquatMob {
 		loquat$restriction = event;
 	}
 
-	@Inject(method = "isWithinRestriction(Lnet/minecraft/core/BlockPos;)Z", at = @At("HEAD"), cancellable = true)
-	private void loquat$isWithinRestriction(BlockPos pos, CallbackInfoReturnable<Boolean> info) {
-		if (loquat$restriction != null) {
-			info.setReturnValue(loquat$restriction.getArea().contains(pos));
-		}
+	@ModifyReturnValue(method = "isWithinRestriction(Lnet/minecraft/core/BlockPos;)Z", at = @At("RETURN"))
+	private boolean loquat$isWithinRestriction(boolean original, BlockPos pos) {
+		return loquat$restriction != null ? loquat$restriction.getArea().contains(pos) : original;
 	}
 
-	@Inject(method = "hasRestriction", at = @At("HEAD"), cancellable = true)
-	private void loquat$hasRestriction(CallbackInfoReturnable<Boolean> info) {
-		if (loquat$restriction != null) {
-			info.setReturnValue(true);
-		}
+	@ModifyReturnValue(method = "hasRestriction", at = @At("RETURN"))
+	private boolean loquat$hasRestriction(boolean original) {
+		return original || loquat$restriction != null;
 	}
 
 	@Inject(method = "clearRestriction", at = @At("HEAD"))
@@ -50,19 +47,23 @@ public class MobMixin implements LoquatMob {
 		loquat$restriction = null;
 	}
 
-	@Inject(method = "getRestrictCenter", at = @At("HEAD"))
-	private void loquat$getRestrictCenter(CallbackInfoReturnable<BlockPos> info) {
+	@ModifyReturnValue(method = "getRestrictCenter", at = @At("RETURN"))
+	private BlockPos loquat$getRestrictCenter(BlockPos original) {
 		if (loquat$restriction != null && restrictCenter == BlockPos.ZERO) {
 			Vec3 center = loquat$restriction.getArea().getCenter();
 			restrictCenter = new BlockPos((int) center.x, (int) center.y, (int) center.z);
+			return restrictCenter;
 		}
+		return original;
 	}
 
-	@Inject(method = "getRestrictRadius", at = @At("HEAD"))
-	private void loquat$getRestrictRadius(CallbackInfoReturnable<Float> info) {
+	@ModifyReturnValue(method = "getRestrictRadius", at = @At("RETURN"))
+	private float loquat$getRestrictRadius(float original) {
 		if (loquat$restriction != null && restrictRadius == -1.0f) {
 			AABB aabb = loquat$restriction.getArea().getRoughAABB();
 			restrictRadius = (float) Math.max(aabb.getXsize(), aabb.getZsize()) / 2;
+			return restrictRadius;
 		}
+		return original;
 	}
 }
