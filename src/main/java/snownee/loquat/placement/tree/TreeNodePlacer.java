@@ -76,7 +76,9 @@ public class TreeNodePlacer implements LoquatPlacer {
 		return new Structure.GenerationStub(defaultStartPos, structurePiecesBuilder -> {
 			try {
 				TreeNode root = new TreeNode(new ResourceLocation("start"), null);
-				RandomSource random = RandomSource.create();
+				// RandomSource.create() seeds itself from RandomSupport.generateUniqueSeed(), which is unrelated to the
+				// world seed. Derive from the generation context instead so the tree stays seed-deterministic.
+				RandomSource random = RandomSource.create(generationContext.random().nextLong());
 				BuildTreeContext ctx = new BuildTreeContext(root, random, generationContext, pools);
 				buildTreeFunction.accept(ctx);
 				root = ctx.root;
