@@ -76,7 +76,7 @@ public class RestrictInstance {
 
 	public boolean isRestricted(BlockPos pos, RestrictBehavior behavior) {
 		return areaStream().anyMatch(area -> {
-			return isRestricted(area, RestrictInstance.RestrictBehavior.PLACE) && area.contains(pos);
+			return isRestricted(area, behavior) && area.contains(pos);
 		});
 	}
 
