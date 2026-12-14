@@ -9,12 +9,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import snownee.loquat.duck.LoquatStructurePiece;
 
 @Mixin(PoolElementStructurePiece.class)
@@ -31,6 +33,22 @@ public class PoolElementStructurePieceMixin implements LoquatStructurePiece {
 	@Override
 	public CompoundTag loquat$getAttachedData() {
 		return loquat$attachedData;
+	}
+
+	@Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
+	private void loquat$saveAttachedData(StructurePieceSerializationContext context, CompoundTag tag, CallbackInfo ci) {
+		if (loquat$attachedData != null && !loquat$attachedData.isEmpty()) {
+			tag.put("Loquat", loquat$attachedData.copy());
+		}
+	}
+
+	@Inject(
+			method = "<init>(Lnet/minecraft/world/level/levelgen/structure/pieces/StructurePieceSerializationContext;Lnet/minecraft/nbt/CompoundTag;)V",
+			at = @At("TAIL"))
+	private void loquat$loadAttachedData(StructurePieceSerializationContext context, CompoundTag tag, CallbackInfo ci) {
+		if (tag.contains("Loquat", Tag.TAG_COMPOUND)) {
+			loquat$attachedData = tag.getCompound("Loquat").copy();
+		}
 	}
 
 	@Inject(method = "place", at = @At("HEAD"))
