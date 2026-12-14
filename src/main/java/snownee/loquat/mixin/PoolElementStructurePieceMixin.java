@@ -7,6 +7,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -51,8 +54,8 @@ public class PoolElementStructurePieceMixin implements LoquatStructurePiece {
 		}
 	}
 
-	@Inject(method = "place", at = @At("HEAD"))
-	private void loquat$beforePlace(
+	@WrapMethod(method = "place")
+	private void loquat$place(
 			WorldGenLevel level,
 			StructureManager structureManager,
 			ChunkGenerator generator,
@@ -60,21 +63,14 @@ public class PoolElementStructurePieceMixin implements LoquatStructurePiece {
 			BoundingBox box,
 			BlockPos pos,
 			boolean keepJigsaws,
-			CallbackInfo ci) {
+			Operation<Void> original) {
 		LoquatStructurePiece.CURRENT.set(Pair.of(this, level.registryAccess()));
-	}
-
-	@Inject(method = "place", at = @At("RETURN"))
-	private void loquat$afterPlace(
-			WorldGenLevel level,
-			StructureManager structureManager,
-			ChunkGenerator generator,
-			RandomSource random,
-			BoundingBox box,
-			BlockPos pos,
-			boolean keepJigsaws,
-			CallbackInfo ci) {
-		LoquatStructurePiece.CURRENT.remove();
+		try {
+			original.call(level, structureManager, generator, random, box, pos, keepJigsaws);
+		} finally {
+			// A throwing piece must not leave its data behind for the next piece on this thread.
+			LoquatStructurePiece.CURRENT.remove();
+		}
 	}
 
 }
