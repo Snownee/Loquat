@@ -72,6 +72,9 @@ public interface TransformUtil {
 		Area newArea = area.transform(settings, offset);
 		newArea.getTags().addAll(area.getTags());
 		area.getZones().forEach((key, value) -> newArea.getZones().put(key, transform(settings, offset, value)));
+		if (area.getAttachedData() != null) {
+			newArea.setAttachedData(area.getAttachedData().copy());
+		}
 		newArea.setUuid(UUID.randomUUID());
 		return newArea;
 	}

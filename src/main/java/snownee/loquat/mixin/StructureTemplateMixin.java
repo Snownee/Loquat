@@ -48,6 +48,8 @@ public class StructureTemplateMixin {
 	@Inject(method = "save", at = @At("HEAD"))
 	private void loquat$save(CompoundTag tag, CallbackInfoReturnable<CompoundTag> cir) {
 		if (loquat$areas.isEmpty()) {
+			// Callers may reuse a tag that already carries areas from an earlier save.
+			tag.remove("Loquat");
 			return;
 		}
 		CompoundTag loquat = new CompoundTag();
@@ -55,7 +57,7 @@ public class StructureTemplateMixin {
 		tag.put("Loquat", loquat);
 	}
 
-	@Inject(method = "placeInWorld", at = @At("HEAD"))
+	@Inject(method = "placeInWorld", at = @At("RETURN"))
 	private void loquat$placeInWorld(
 			ServerLevelAccessor serverLevel,
 			BlockPos pos,
@@ -64,7 +66,8 @@ public class StructureTemplateMixin {
 			RandomSource random,
 			int flags,
 			CallbackInfoReturnable<Boolean> cir) {
-		if (loquat$areas.isEmpty()) {
+		// Areas are only registered for a placement that actually happened (an empty palette returns false).
+		if (loquat$areas.isEmpty() || !cir.getReturnValue()) {
 			return;
 		}
 		Hooks.placeInWorld(serverLevel.getLevel(), pos, loquat$areas, settings, size);
