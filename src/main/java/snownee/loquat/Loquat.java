@@ -1,5 +1,7 @@
 package snownee.loquat;
 
+import java.util.Objects;
+
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
@@ -32,6 +34,6 @@ public class Loquat {
 	}
 
 	public static ResourceLocation id(String s) {
-		return Util.RL(s, ID);
+		return Objects.requireNonNull(Util.RL(s, ID), "Invalid ResourceLocation: " + s);
 	}
 }

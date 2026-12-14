@@ -3,6 +3,7 @@ package snownee.loquat.mixin;
 import java.util.List;
 import java.util.Set;
 
+import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -24,6 +25,7 @@ public class MixinPlugin implements IMixinConfigPlugin {
 		hasLithium = hasMod("lithium");
 	}
 
+	@Nullable
 	@Override
 	public String getRefMapperConfig() {
 		return null;
@@ -44,6 +46,7 @@ public class MixinPlugin implements IMixinConfigPlugin {
 	public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {
 	}
 
+	@Nullable
 	@Override
 	public List<String> getMixins() {
 		return null;

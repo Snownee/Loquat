@@ -4,12 +4,15 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
+import org.jetbrains.annotations.Nullable;
+
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PacketHandler;
 import snownee.loquat.LoquatRegistries;
@@ -41,13 +44,18 @@ public class SSyncRestrictionPacket extends PacketHandler {
 	}
 
 	@Override
+	@Nullable
 	public CompletableFuture<FriendlyByteBuf> receive(
 			Function<Runnable, CompletableFuture<FriendlyByteBuf>> executor,
 			FriendlyByteBuf buf,
-			ServerPlayer sender) {
+			@Nullable ServerPlayer sender) {
+		Player player = ClientHooks.getPlayer();
+		if (player == null) {
+			return null;
+		}
 		var tag = Objects.requireNonNull(buf.readNbt());
 		return executor.apply(() -> {
-			var manager = LoquatClient.get().restrictionOf(ClientHooks.getPlayer());
+			var manager = LoquatClient.get().restrictionOf(player);
 			manager.resetForClient();
 			Object2IntMap<Area> rules = Objects.requireNonNull(manager.getRules());
 			AreaManager.loadAreas(tag.getList("0", Tag.TAG_COMPOUND), (area, areaTag) -> {

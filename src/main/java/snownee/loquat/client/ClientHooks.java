@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.apache.commons.lang3.StringUtils;
+import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -53,10 +54,12 @@ public interface ClientHooks {
 		return true;
 	}
 
+	@Nullable
 	static Level getLevel() {
 		return Minecraft.getInstance().level;
 	}
 
+	@Nullable
 	static Player getPlayer() {
 		return Minecraft.getInstance().player;
 	}

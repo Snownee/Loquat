@@ -1,7 +1,10 @@
 package snownee.loquat.network;
 
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
+
+import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -18,7 +21,8 @@ public class CSelectionClickPacket extends PacketHandler {
 	public CompletableFuture<FriendlyByteBuf> receive(
 			Function<Runnable, CompletableFuture<FriendlyByteBuf>> executor,
 			FriendlyByteBuf buf,
-			ServerPlayer sender) {
+			@Nullable ServerPlayer sender) {
+		Objects.requireNonNull(sender);
 		BlockPos pos = buf.readBlockPos();
 		return executor.apply(() -> SelectionManager.of(sender).leftClickBlock(sender.serverLevel(), pos, sender));
 	}
