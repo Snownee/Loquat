@@ -30,6 +30,7 @@ public class ZoneCommand {
 		return Commands.literal("zone")
 				.then(Commands.argument("area", AreaArgument.area())
 						.then(Commands.literal("add")
+								.requires(CommandSourceStack::isPlayer)
 								.executes(ctx -> {
 									return addZone(ctx, "0");
 								})
