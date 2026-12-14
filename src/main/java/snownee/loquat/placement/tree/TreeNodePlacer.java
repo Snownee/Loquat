@@ -163,6 +163,10 @@ public class TreeNodePlacer implements LoquatPlacer {
 			}
 			String jointName = child.getParentEdge();
 			for (var jigsawBlock : byJointName.get(jointName)) {
+				if (resolvedJigsaws.contains(jigsawBlock)) {
+					// Already used by an earlier child; reusing it would overlap two pieces on one joint.
+					continue;
+				}
 				selectedJigsaw = tryPlaceNode(
 						node,
 						steps,
