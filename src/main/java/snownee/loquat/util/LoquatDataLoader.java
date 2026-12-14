@@ -18,6 +18,7 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 
+import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.resources.ResourceLocation;
@@ -32,7 +33,7 @@ import snownee.lychee.core.contextual.ContextualHolder;
 import snownee.lychee.core.post.PostAction;
 import snownee.lychee.fragment.Fragments;
 
-public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener {
+public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener implements IdentifiableResourceReloadListener {
 	public static final Gson GSON;
 
 	static {
@@ -50,17 +51,24 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener {
 	}
 
 	private final Map<ResourceLocation, T> objects = Maps.newHashMap();
+	private final ResourceLocation id;
 	public final SuggestionProvider<CommandSourceStack> suggestionProvider;
 	private final Function<JsonElement, T> parser;
 	public boolean supportsFragment;
 
 	public LoquatDataLoader(ResourceLocation id, String dir, Function<JsonElement, T> parser) {
 		super(GSON, dir);
+		this.id = id;
 		suggestionProvider = FallbackSuggestionProvider.register(id, this::suggest);
 		this.parser = parser;
 		if (Platform.isPhysicalClient()) {
 			ClientProxy.registerDisconnectListener(this::clear);
 		}
+	}
+
+	@Override
+	public ResourceLocation getFabricId() {
+		return id;
 	}
 
 	@Override

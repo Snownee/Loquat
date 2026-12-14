@@ -20,7 +20,6 @@
 		"SinglePoolElementAccess",
 		"SinglePoolElementMixin",
 		"StructureTemplateMixin",
-		"fabric.LoquatDataLoaderMixin",
 		"fabric.SlimeMixin",
 		"fabric.ZombieMixin",
 		"kubejs.AreaKubeJSMixin",
