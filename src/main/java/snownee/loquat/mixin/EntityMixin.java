@@ -7,9 +7,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
 import com.google.common.collect.ImmutableList;
+import com.llamalad7.mixinextras.sugar.Local;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -24,7 +24,7 @@ public class EntityMixin {
 	@Inject(
 			method = "collideBoundingBox", at = @At(
 			value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getWorldBorder()Lnet/minecraft/world/level/border/WorldBorder;"
-	), locals = LocalCapture.CAPTURE_FAILHARD, require = 0 // possible conflict with Lithium
+	), require = 0 // possible conflict with Lithium
 	)
 	private static void loquat$collideBoundingBox(
 			@Nullable Entity entity,
@@ -33,7 +33,7 @@ public class EntityMixin {
 			Level level,
 			List<VoxelShape> potentialHits,
 			CallbackInfoReturnable<Vec3> cir,
-			ImmutableList.Builder<VoxelShape> builder) {
+			@Local(type = ImmutableList.Builder.class) ImmutableList.Builder<VoxelShape> builder) {
 		Hooks.collideWithLoquatAreas(entity, collisionBox.expandTowards(vec), builder::add);
 	}
 

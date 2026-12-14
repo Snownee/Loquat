@@ -7,7 +7,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
+
+import com.llamalad7.mixinextras.sugar.Local;
 
 import me.jellysquid.mods.lithium.common.entity.LithiumEntityCollisions;
 import net.minecraft.world.entity.Entity;
@@ -23,15 +24,14 @@ public class LithiumEntityCollisionsMixin {
 			method = "getEntityWorldBorderCollisions",
 			at = @At(
 					value = "INVOKE",
-					target = "Lme/jellysquid/mods/lithium/common/entity/LithiumEntityCollisions;getEntityWorldBorderCollisionIterable(Lnet/minecraft/world/level/EntityGetter;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;Z)Ljava/lang/Iterable;"),
-			locals = LocalCapture.CAPTURE_FAILHARD)
+					target = "Lme/jellysquid/mods/lithium/common/entity/LithiumEntityCollisions;getEntityWorldBorderCollisionIterable(Lnet/minecraft/world/level/EntityGetter;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;Z)Ljava/lang/Iterable;"))
 	private static void loquat$getEntityWorldBorderCollisions(
 			Level world,
 			Entity entity,
 			AABB box,
 			boolean includeWorldBorder,
 			CallbackInfoReturnable<List<VoxelShape>> cir,
-			ArrayList<VoxelShape> shapes) {
+			@Local(type = ArrayList.class) ArrayList<VoxelShape> shapes) {
 		Hooks.collideWithLoquatAreas(entity, box, shapes::add);
 	}
 }

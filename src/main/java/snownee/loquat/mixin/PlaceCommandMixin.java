@@ -4,10 +4,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
 import net.minecraft.commands.CommandSourceStack;
@@ -16,10 +16,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.server.commands.PlaceCommand;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
-import net.minecraft.world.level.levelgen.structure.StructureStart;
 import snownee.loquat.Hooks;
 
 @Mixin(PlaceCommand.class)
@@ -46,20 +43,15 @@ public class PlaceCommandMixin {
 			@At(
 					value = "INVOKE",
 					target =
-							"Lnet/minecraft/server/commands/PlaceCommand;checkLoaded(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/world/level/ChunkPos;)V"),
-			locals = LocalCapture.CAPTURE_FAILEXCEPTION)
+							"Lnet/minecraft/server/commands/PlaceCommand;checkLoaded(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/world/level/ChunkPos;)V"))
 	private static void prePlaceStructure(
 			CommandSourceStack commandSourceStack,
 			Holder.Reference<Structure> reference,
 			BlockPos blockPos,
 			CallbackInfoReturnable<Integer> cir,
-			ServerLevel serverLevel,
-			Structure structure,
-			ChunkGenerator chunkGenerator,
-			StructureStart structureStart,
-			BoundingBox boundingBox,
-			ChunkPos chunkPos,
-			ChunkPos chunkPos2) {
-		Hooks.prePlaceStructure(serverLevel, chunkPos, chunkPos2);
+			@Local(type = ServerLevel.class) ServerLevel serverLevel,
+			@Local(type = ChunkPos.class, ordinal = 0) ChunkPos min,
+			@Local(type = ChunkPos.class, ordinal = 1) ChunkPos max) {
+		Hooks.prePlaceStructure(serverLevel, min, max);
 	}
 }
