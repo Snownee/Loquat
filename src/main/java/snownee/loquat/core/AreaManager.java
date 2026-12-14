@@ -6,9 +6,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.mutable.MutableInt;
@@ -69,6 +71,19 @@ public class AreaManager extends SavedData {
 			container.loquat$setAreaManager(manager);
 		}
 		return manager;
+	}
+
+	/**
+	 * Applies a mutation on the server thread. Worldgen places structures on worker threads, where AreaManager (a
+	 * SavedData built on plain collections, which also talks to players) must not be touched, so those writes are
+	 * queued and applied by {@link #tick()} on the next level tick.
+	 */
+	public static void submit(ServerLevel level, Consumer<AreaManager> action) {
+		if (level.getServer().isSameThread()) {
+			action.accept(of(level));
+		} else {
+			((AreaManagerContainer) level).loquat$getPendingAreaWrites().add(action);
+		}
 	}
 
 	public static AreaManager load(CompoundTag tag) {
@@ -344,6 +359,15 @@ public class AreaManager extends SavedData {
 	}
 
 	public void tick() {
+		Queue<Consumer<AreaManager>> pendingWrites = ((AreaManagerContainer) level).loquat$getPendingAreaWrites();
+		Consumer<AreaManager> write;
+		while ((write = pendingWrites.poll()) != null) {
+			try {
+				write.accept(this);
+			} catch (Exception e) {
+				Loquat.LOGGER.error("Failed to apply a queued area write", e);
+			}
+		}
 		ticking = true;
 		events.removeIf(event -> {
 			boolean remove;
