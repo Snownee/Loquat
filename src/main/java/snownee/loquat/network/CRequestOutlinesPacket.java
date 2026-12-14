@@ -13,6 +13,7 @@ import com.google.common.collect.Lists;
 import com.google.common.math.LongMath;
 
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PacketHandler;
@@ -32,26 +33,40 @@ public class CRequestOutlinesPacket extends PacketHandler {
 		if (!Objects.requireNonNull(sender).hasPermissions(2)) {
 			return null;
 		}
-		long expire = LongMath.checkedAdd(buf.readVarLong(), sender.level().getGameTime());
+		long delta = buf.readVarLong();
 		boolean all = buf.readBoolean();
-		AreaManager manager = AreaManager.of(sender.serverLevel());
-		List<Area> areas;
-		if (all) {
-			areas = manager.areas();
-		} else {
+		List<UUID> requested = null;
+		if (!all) {
 			int size = buf.readVarInt();
-			areas = Lists.newArrayList();
+			if (size < 0 || size > buf.readableBytes() / 16) {
+				return null;
+			}
+			requested = Lists.newArrayListWithCapacity(size);
 			for (int i = 0; i < size; i++) {
-				Area area = manager.get(buf.readUUID());
-				if (area != null) {
-					areas.add(area);
-				}
+				requested.add(buf.readUUID());
 			}
 		}
-		if (areas.isEmpty()) {
-			return null;
-		}
-		return executor.apply(() -> SOutlinesPacket.outlines(sender, expire, false, true, areas));
+		List<UUID> uuids = requested;
+		return executor.apply(() -> {
+			ServerLevel level = sender.serverLevel();
+			long expire = LongMath.saturatedAdd(delta, level.getGameTime());
+			AreaManager manager = AreaManager.of(level);
+			List<Area> areas;
+			if (all) {
+				areas = manager.areas();
+			} else {
+				areas = Lists.newArrayListWithCapacity(uuids.size());
+				for (UUID uuid : uuids) {
+					Area area = manager.get(uuid);
+					if (area != null) {
+						areas.add(area);
+					}
+				}
+			}
+			if (!areas.isEmpty()) {
+				SOutlinesPacket.outlines(sender, expire, false, true, areas);
+			}
+		});
 	}
 
 	public static void requestAll(long time) {
