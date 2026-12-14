@@ -72,7 +72,9 @@ public interface Hooks {
 		CompoundTag attachedData = piece == null ? null : piece.loquat$getAttachedData();
 		for (Area area : areas) {
 			area = TransformUtil.transform(settings, pos, area);
-			if (settings.getBoundingBox() != null && !AABB.of(settings.getBoundingBox()).contains(area.getOrigin())) {
+			// BoundingBox is inclusive while AABB.contains treats the max edge as exclusive, so an area whose min
+			// corner sits exactly on the max edge used to be dropped.
+			if (settings.getBoundingBox() != null && !settings.getBoundingBox().isInside(BlockPos.containing(area.getOrigin()))) {
 				continue;
 			}
 			if (attachedData != null) {
