@@ -91,7 +91,7 @@ public interface Hooks {
 		// mutation is deferred to the server thread.
 		AreaManager.submit(level, manager -> {
 			manager.removeAllInside(removeBox);
-			added.forEach(manager::add);
+			manager.addAll(added);
 		});
 	}
 

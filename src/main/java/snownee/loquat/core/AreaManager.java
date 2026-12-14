@@ -23,6 +23,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -199,6 +200,29 @@ public class AreaManager extends SavedData {
 	}
 
 	public boolean add(Area area) {
+		if (!addInternal(area)) {
+			return false;
+		}
+		setChanged(List.of(area));
+		return true;
+	}
+
+	/**
+	 * Adds a whole structure at once so outline packets and the dirty flag are only handled once per piece batch.
+	 */
+	public void addAll(Collection<Area> areas) {
+		List<Area> added = new ArrayList<>(areas.size());
+		for (Area area : areas) {
+			if (addInternal(area)) {
+				added.add(area);
+			}
+		}
+		if (!added.isEmpty()) {
+			setChanged(added);
+		}
+	}
+
+	private boolean addInternal(Area area) {
 		Objects.requireNonNull(area.getUuid(), "Area UUID cannot be null");
 		if (map.containsKey(area.getUuid())) {
 			Loquat.LOGGER.warn("Skipping area with duplicated UUID: {}", area.getUuid());
@@ -215,7 +239,6 @@ public class AreaManager extends SavedData {
 		area.getChunksIn().forEach(chunk -> {
 			chunkLookup.computeIfAbsent(chunk, c -> Sets.newHashSet()).add(area);
 		});
-		setChanged(List.of(area));
 		return true;
 	}
 
@@ -240,9 +263,20 @@ public class AreaManager extends SavedData {
 	}
 
 	public boolean remove(UUID uuid) {
-		Area area = map.remove(uuid);
+		Area area = removeInternal(uuid);
 		if (area == null) {
 			return false;
+		}
+		showOutline(Long.MIN_VALUE, List.of(area));
+		setDirty();
+		return true;
+	}
+
+	@Nullable
+	private Area removeInternal(UUID uuid) {
+		Area area = map.remove(uuid);
+		if (area == null) {
+			return null;
 		}
 		areas.remove(area);
 		events.removeIf(e -> {
@@ -288,20 +322,35 @@ public class AreaManager extends SavedData {
 				//				}
 			}
 		});
-		showOutline(Long.MIN_VALUE, List.of(area));
-		setDirty();
-		return true;
+		return area;
 	}
 
 	public boolean removeAllInside(AABB aabb) {
-		List<UUID> toRemove = new ArrayList<>();
-		for (Area area : areas) {
-			if (area.inside(aabb)) {
-				toRemove.add(area.getUuid());
+		// Only areas registered in the box's chunks can be fully inside it, so the scan stays proportional to the
+		// number of nearby areas instead of the whole world.
+		Set<Area> candidates = Sets.newHashSet();
+		int minX = SectionPos.blockToSectionCoord(aabb.minX);
+		int minZ = SectionPos.blockToSectionCoord(aabb.minZ);
+		int maxX = SectionPos.blockToSectionCoord(aabb.maxX);
+		int maxZ = SectionPos.blockToSectionCoord(aabb.maxZ);
+		for (int x = minX; x <= maxX; x++) {
+			for (int z = minZ; z <= maxZ; z++) {
+				candidates.addAll(chunkLookup.getOrDefault(ChunkPos.asLong(x, z), Set.of()));
 			}
 		}
-		toRemove.forEach(this::remove);
-		return !toRemove.isEmpty();
+		List<Area> toRemove = new ArrayList<>();
+		for (Area area : candidates) {
+			if (area.inside(aabb)) {
+				toRemove.add(area);
+			}
+		}
+		if (toRemove.isEmpty()) {
+			return false;
+		}
+		toRemove.forEach(area -> removeInternal(area.getUuid()));
+		showOutline(Long.MIN_VALUE, toRemove);
+		setDirty();
+		return true;
 	}
 
 	public void showOutline(long duration, Collection<Area> areas) {
