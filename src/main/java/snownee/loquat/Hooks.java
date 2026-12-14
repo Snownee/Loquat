@@ -1,13 +1,16 @@
 package snownee.loquat;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.jetbrains.annotations.Nullable;
 
+import com.google.common.collect.Sets;
 import com.google.common.collect.Streams;
 
 import net.minecraft.core.BlockPos;
@@ -110,30 +113,27 @@ public interface Hooks {
 		});
 	}
 
-	static void collideWithLoquatAreas(@Nullable Entity entity, AABB expanded, Consumer<VoxelShape> consumer) {
-		if (entity == null || entity.getType() != EntityType.PLAYER) {
+	static void collideWithLoquatAreas(@Nullable Entity entity, AABB expanded, Consumer<VoxelShape> consumer) {		if (entity == null || entity.getType() != EntityType.PLAYER) {
 			return;
 		}
 		RestrictInstance instance = RestrictInstance.of((Player) entity);
 		if (instance.isEmpty()) {
 			return;
 		}
+		AABB box = entity.getBoundingBox();
 		MutableObject<RestrictInstance.RestrictBehavior> behavior = new MutableObject<>();
-		MutableObject<Area> areaIn = new MutableObject<>();
+		Set<Area> enclosing = Sets.newHashSet();
 		instance.areaStream().filter(area -> {
-			return instance.isRestricted(area, RestrictInstance.RestrictBehavior.EXIT) && area.contains(entity.getBoundingBox());
-		}).findFirst().filter(area -> {
-			areaIn.setValue(area);
-			if (!area.contains(entity.getBoundingBox().inflate(0.1))) {
+			return instance.isRestricted(area, RestrictInstance.RestrictBehavior.EXIT) && area.contains(box);
+		}).forEach(area -> {
+			enclosing.add(area);
+			if (!area.contains(box.inflate(0.1))) {
 				behavior.setValue(RestrictInstance.RestrictBehavior.EXIT);
 			}
-			return true;
-		}).flatMap(Area::getVoxelShape).ifPresent(shape -> {
-			shape = Shapes.join(shape, Shapes.INFINITY, BooleanOp.ONLY_SECOND);
-			consumer.accept(shape);
+			area.getVoxelShape().ifPresent(shape -> consumer.accept(AreaShapes.inside(area, shape)));
 		});
 		instance.areaStream().filter(area -> {
-			return !area.equals(areaIn.getValue()) && instance.isRestricted(area, RestrictInstance.RestrictBehavior.ENTER) &&
+			return !enclosing.contains(area) && instance.isRestricted(area, RestrictInstance.RestrictBehavior.ENTER) &&
 					area.intersects(expanded);
 		}).forEach(area -> {
 			area.getVoxelShape().ifPresent(consumer);
@@ -198,5 +198,24 @@ public interface Hooks {
 			return restrictInstance.isRestricted(area, RestrictInstance.RestrictBehavior.ENTER) &&
 					!loquatServerPlayer.loquat$getAreasIn().contains(area) && area.intersects(player.getBoundingBox());
 		});
+	}
+}
+
+final class AreaShapes {
+	// areas are immutable once they are registered, so the inverted shape is computed once per area
+	private static final Map<Area, VoxelShape> INSIDE = new WeakHashMap<>();
+
+	private AreaShapes() {
+	}
+
+	static VoxelShape inside(Area area, VoxelShape shape) {
+		synchronized (INSIDE) {
+			VoxelShape inverted = INSIDE.get(area);
+			if (inverted == null) {
+				inverted = Shapes.join(shape, Shapes.INFINITY, BooleanOp.ONLY_SECOND);
+				INSIDE.put(area, inverted);
+			}
+			return inverted;
+		}
 	}
 }
