@@ -6,6 +6,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -20,6 +24,21 @@ import snownee.loquat.Hooks;
 
 @Mixin(PlaceCommand.class)
 public class PlaceCommandMixin {
+
+	@WrapMethod(method = "placeStructure")
+	private static int loquat$placeStructure(
+			CommandSourceStack commandSourceStack,
+			Holder.Reference<Structure> reference,
+			BlockPos blockPos,
+			Operation<Integer> original) throws CommandSyntaxException {
+		try {
+			return original.call(commandSourceStack, reference, blockPos);
+		} finally {
+			// Whatever happens after the tickets below are added (failing checkLoaded, broken piece data, ...),
+			// the chunks must not stay pinned in the chunk cache until the server restarts.
+			Hooks.postPlaceStructure();
+		}
+	}
 
 	@Inject(
 			method = "placeStructure",
@@ -42,29 +61,5 @@ public class PlaceCommandMixin {
 			ChunkPos chunkPos,
 			ChunkPos chunkPos2) {
 		Hooks.prePlaceStructure(serverLevel, chunkPos, chunkPos2);
-	}
-
-	@Inject(
-			method = "placeStructure",
-			at =
-			@At(
-					value = "INVOKE",
-					target =
-							"Lnet/minecraft/commands/CommandSourceStack;sendSuccess(Ljava/util/function/Supplier;Z)V"),
-			locals = LocalCapture.CAPTURE_FAILEXCEPTION)
-	private static void postPlaceStructure(
-			CommandSourceStack commandSourceStack,
-			Holder.Reference<Structure> reference,
-			BlockPos blockPos,
-			CallbackInfoReturnable<Integer> cir,
-			ServerLevel serverLevel,
-			Structure structure2,
-			ChunkGenerator chunkGenerator,
-			StructureStart structureStart,
-			BoundingBox boundingBox,
-			ChunkPos chunkPos,
-			ChunkPos chunkPos2,
-			String string) {
-		Hooks.postPlaceStructure(serverLevel, chunkPos, chunkPos2);
 	}
 }

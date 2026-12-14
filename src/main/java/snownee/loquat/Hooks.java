@@ -110,16 +110,12 @@ public interface Hooks {
 	}
 
 	static void prePlaceStructure(ServerLevel serverLevel, ChunkPos chunkPos, ChunkPos chunkPos2) {
-		ChunkPos.rangeClosed(chunkPos, chunkPos2).forEach(chunkPos3 -> {
-			serverLevel.getChunkSource().addRegionTicket(LoquatPlacements.TICKET_TYPE, chunkPos3, 1, chunkPos3);
-		});
+		LoquatPlacements.addTickets(serverLevel, chunkPos, chunkPos2);
 		serverLevel.getChunkSource().tick(() -> true, false);
 	}
 
-	static void postPlaceStructure(ServerLevel serverLevel, ChunkPos chunkPos, ChunkPos chunkPos2) {
-		ChunkPos.rangeClosed(chunkPos, chunkPos2).forEach(chunkPos3 -> {
-			serverLevel.getChunkSource().removeRegionTicket(LoquatPlacements.TICKET_TYPE, chunkPos3, 1, chunkPos3);
-		});
+	static void postPlaceStructure() {
+		LoquatPlacements.releaseTickets();
 	}
 
 	static void collideWithLoquatAreas(@Nullable Entity entity, AABB expanded, Consumer<VoxelShape> consumer) {		if (entity == null || entity.getType() != EntityType.PLAYER) {
