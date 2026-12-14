@@ -98,14 +98,9 @@ public record AreaSelector(
 	}
 
 	private void addAreas(List<Area> list, Stream<Area> areas, Predicate<Area> predicate) {
-		int i = this.getResultLimit();
-		if (list.size() < i) {
-			if (this.aabb != null) {
-				//TODO: optimize this
-				areas.filter(predicate).forEach(list::add);
-			} else {
-				areas.filter(predicate).forEach(list::add);
-			}
+		int remaining = this.getResultLimit() - list.size();
+		if (remaining > 0) {
+			areas.filter(predicate).limit(remaining).forEach(list::add);
 		}
 	}
 
