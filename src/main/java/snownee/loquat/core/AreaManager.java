@@ -212,8 +212,20 @@ public class AreaManager extends SavedData {
 			return false;
 		}
 		areas.remove(area);
-		events.removeIf(e -> e.getArea() == area);
-		pendingEvents.removeIf(e -> e.getArea() == area);
+		events.removeIf(e -> {
+			if (e.getArea() == area) {
+				e.onRemoved();
+				return true;
+			}
+			return false;
+		});
+		pendingEvents.removeIf(e -> {
+			if (e.getArea() == area) {
+				e.onRemoved();
+				return true;
+			}
+			return false;
+		});
 		boolean notifyAll = fallbackRestriction.removeArea(area);
 		Set<String> names = notifyAll ? null : Sets.newHashSet();
 		restrictions.forEach((key, restriction) -> {
@@ -317,14 +329,19 @@ public class AreaManager extends SavedData {
 	public void tick() {
 		ticking = true;
 		events.removeIf(event -> {
+			boolean remove;
 			try {
 				event.tick(level);
 				++event.ticksExisted;
-				return event.isFinished();
+				remove = event.isFinished();
 			} catch (Exception e) {
 				Loquat.LOGGER.error("Failed to tick area event", e);
-				return true;
+				remove = true;
 			}
+			if (remove) {
+				event.onRemoved();
+			}
+			return remove;
 		});
 		ticking = false;
 		if (!pendingEvents.isEmpty()) {
@@ -354,6 +371,7 @@ public class AreaManager extends SavedData {
 		Set<Area> set = Set.copyOf(areas);
 		events.removeIf(event -> {
 			if (set.contains(event.getArea())) {
+				event.onRemoved();
 				count.increment();
 				return true;
 			}
@@ -361,6 +379,7 @@ public class AreaManager extends SavedData {
 		});
 		pendingEvents.removeIf(event -> {
 			if (set.contains(event.getArea())) {
+				event.onRemoved();
 				count.increment();
 				return true;
 			}

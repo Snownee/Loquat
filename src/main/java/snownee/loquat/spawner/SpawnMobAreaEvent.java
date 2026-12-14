@@ -99,6 +99,12 @@ public class SpawnMobAreaEvent extends AreaEvent {
 	}
 
 	@Override
+	public void onRemoved() {
+		waves.forEach(ActiveWave::onRemoved);
+		waves.clear();
+	}
+
+	@Override
 	public AreaEvent.Type<?> getType() {
 		return AreaEventTypes.SPAWN_MOBS;
 	}

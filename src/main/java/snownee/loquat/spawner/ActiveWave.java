@@ -73,6 +73,7 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 		if (successiveSpawnCooldown > 0 && --successiveSpawnCooldown == 0) {
 			checkIfFinished();
 			if (isFinished) {
+				onRemoved();
 				return true;
 			}
 		}
@@ -91,6 +92,9 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 			}
 			pendingMobs.removeIf(action -> {
 				List<ServerPlayer> players = world.players();
+				if (players.isEmpty()) {
+					return false;
+				}
 				int offset = world.random.nextInt(players.size());
 				MutableObject<ServerPlayer> target = new MutableObject<>();
 				for (int i = 0; i < players.size(); i++) {
@@ -122,14 +126,23 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 			}
 		}
 		if (isFinished) {
-			CommonProxy.unregisterDeathListener(deathListener);
-			deathListener = null;
-			if (successiveSpawnListener != null) {
-				CommonProxy.unregisterSuccessiveSpawnListener(successiveSpawnListener);
-				successiveSpawnListener = null;
-			}
+			onRemoved();
 		}
 		return isFinished;
+	}
+
+	public void onRemoved() {
+		if (deathListener != null) {
+			CommonProxy.unregisterDeathListener(deathListener);
+			deathListener = null;
+		}
+		if (successiveSpawnListener != null) {
+			CommonProxy.unregisterSuccessiveSpawnListener(successiveSpawnListener);
+			successiveSpawnListener = null;
+		}
+		pendingMobs.clear();
+		mobs.clear();
+		successiveSpawnableMobs.clear();
 	}
 
 	public float getMobAmountMultiplier() {
