@@ -30,7 +30,7 @@ public class FallbackSuggestionProvider implements SuggestionProvider<SharedSugg
 			CommandContext<SharedSuggestionProvider> context,
 			SuggestionsBuilder builder) throws CommandSyntaxException {
 		CompletableFuture<Suggestions> suggestions = delegate.getSuggestions(context, builder);
-		if (suggestions.isDone() && !suggestions.join().isEmpty()) {
+		if (suggestions.isDone() && !suggestions.isCompletedExceptionally() && !suggestions.join().isEmpty()) {
 			return suggestions;
 		}
 		return SuggestionProviders.ASK_SERVER.getSuggestions(context, builder);
