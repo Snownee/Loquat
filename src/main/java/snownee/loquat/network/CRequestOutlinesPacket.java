@@ -7,6 +7,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.google.common.collect.Lists;
 import com.google.common.math.LongMath;
 
@@ -22,10 +24,11 @@ public class CRequestOutlinesPacket extends PacketHandler {
 	public static CRequestOutlinesPacket I;
 
 	@Override
+	@Nullable
 	public CompletableFuture<FriendlyByteBuf> receive(
 			Function<Runnable, CompletableFuture<FriendlyByteBuf>> executor,
 			FriendlyByteBuf buf,
-			ServerPlayer sender) {
+			@Nullable ServerPlayer sender) {
 		if (!Objects.requireNonNull(sender).hasPermissions(2)) {
 			return null;
 		}

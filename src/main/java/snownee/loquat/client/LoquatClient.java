@@ -86,7 +86,11 @@ public class LoquatClient {
 	}
 
 	public void suggestRemoveZone(Consumer<String> builder) {
-		List<UUID> selectedAreas = SelectionManager.of(ClientHooks.getPlayer()).getSelectedAreas();
+		Player player = ClientHooks.getPlayer();
+		if (player == null) {
+			return;
+		}
+		List<UUID> selectedAreas = SelectionManager.of(player).getSelectedAreas();
 		if (selectedAreas.isEmpty()) {
 			return;
 		}

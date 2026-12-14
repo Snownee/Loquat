@@ -1,5 +1,7 @@
 package snownee.loquat.compat.kubejs;
 
+import org.jetbrains.annotations.Nullable;
+
 import dev.latvian.mods.kubejs.player.SimplePlayerEventJS;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
@@ -19,6 +21,7 @@ public class PlayerAreaEventJS extends SimplePlayerEventJS {
 		return area;
 	}
 
+	@Nullable
 	public AreaManager getAreaManager() {
 		if (getLevel() instanceof ServerLevel serverLevel) {
 			return AreaManager.of(serverLevel);

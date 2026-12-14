@@ -12,7 +12,6 @@ import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.mutable.MutableInt;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Maps;
@@ -305,7 +304,6 @@ public class AreaManager extends SavedData {
 	}
 
 	@Override
-	@NotNull
 	public CompoundTag save(CompoundTag tag) {
 		tag.put("Areas", saveAreas(areas));
 		ListTag eventList = new ListTag();

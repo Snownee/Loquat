@@ -5,6 +5,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
+import org.jetbrains.annotations.Nullable;
+
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import snownee.kiwi.network.KiwiPacket;
@@ -18,10 +20,11 @@ public class CSelectAreaPacket extends PacketHandler {
 	public static CSelectAreaPacket I;
 
 	@Override
+	@Nullable
 	public CompletableFuture<FriendlyByteBuf> receive(
 			Function<Runnable, CompletableFuture<FriendlyByteBuf>> executor,
 			FriendlyByteBuf buf,
-			ServerPlayer sender) {
+			@Nullable ServerPlayer sender) {
 		if (!Objects.requireNonNull(sender).hasPermissions(2)) {
 			return null;
 		}

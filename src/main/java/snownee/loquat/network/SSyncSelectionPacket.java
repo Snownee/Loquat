@@ -5,6 +5,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.google.common.collect.Lists;
 
 import net.minecraft.network.FriendlyByteBuf;
@@ -42,10 +44,11 @@ public class SSyncSelectionPacket extends PacketHandler {
 	}
 
 	@Override
+	@Nullable
 	public CompletableFuture<FriendlyByteBuf> receive(
 			Function<Runnable, CompletableFuture<FriendlyByteBuf>> executor,
 			FriendlyByteBuf buf,
-			ServerPlayer sender) {
+			@Nullable ServerPlayer sender) {
 		Player player = ClientHooks.getPlayer();
 		if (player == null) {
 			return null;

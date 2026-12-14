@@ -6,6 +6,8 @@ import java.util.Set;
 import java.util.Stack;
 import java.util.function.Consumer;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.HashMultimap;
@@ -186,6 +188,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 		return true;
 	}
 
+	@Nullable
 	private StructureTemplate.StructureBlockInfo tryPlaceNode(
 			TreeNode node,
 			StepStack steps,

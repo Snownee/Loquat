@@ -4,7 +4,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.base.Preconditions;
@@ -30,7 +29,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import snownee.loquat.core.area.Area;
 import snownee.lychee.util.CommonProxy;
 
-public record MobEntry(EntityType<?> type, @NotNull CompoundTag nbt, boolean randomize, @Nullable Object2DoubleMap<String> attrs) {
+public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @Nullable Object2DoubleMap<String> attrs) {
 
 	public static final Map<String, Attribute> SIMPLE_ATTRIBUTES = Maps.newHashMap();
 
@@ -95,6 +94,7 @@ public record MobEntry(EntityType<?> type, @NotNull CompoundTag nbt, boolean ran
 		return jsonObject;
 	}
 
+	@Nullable
 	public Entity createMob(ServerLevel world, Area area, String zoneId, Consumer<Entity> consumer) {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		area.getRandomPos(world.random, zoneId, pos);

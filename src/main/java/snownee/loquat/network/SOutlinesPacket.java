@@ -4,6 +4,8 @@ import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
+import org.jetbrains.annotations.Nullable;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -33,10 +35,11 @@ public class SOutlinesPacket extends PacketHandler {
 	}
 
 	@Override
+	@Nullable
 	public CompletableFuture<FriendlyByteBuf> receive(
 			Function<Runnable, CompletableFuture<FriendlyByteBuf>> executor,
 			FriendlyByteBuf buf,
-			ServerPlayer sender) {
+			@Nullable ServerPlayer sender) {
 		Level level = ClientHooks.getLevel();
 		if (level == null) {
 			return null;
