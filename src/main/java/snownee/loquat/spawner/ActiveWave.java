@@ -51,6 +51,9 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 	private final Difficulty.DifficultyLevel difficulty;
 	private boolean pendingMobsNeedShuffle;
 	private int spawnCooldown;
+	// one pass happens per spawnCooldown (20 ticks), so this is roughly 15 seconds
+	private static final int MAX_STALLED_SPAWN_PASSES = 15;
+	private int stalledSpawnPasses;
 	private Consumer<Entity> deathListener;
 	private BiConsumer<Entity, Entity> successiveSpawnListener;
 	private boolean isFinished;
@@ -85,16 +88,18 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 		if (spawnCooldown > 0) {
 			spawnCooldown--;
 			return false;
+		}
+		List<ServerPlayer> players = world.players();
+		if (players.isEmpty()) {
+			if (!pendingMobs.isEmpty()) {
+				spawnCooldown = 20;
+			}
 		} else {
 			if (pendingMobsNeedShuffle) {
 				pendingMobsNeedShuffle = false;
 				Util.shuffle(pendingMobs, world.random);
 			}
 			pendingMobs.removeIf(action -> {
-				List<ServerPlayer> players = world.players();
-				if (players.isEmpty()) {
-					return false;
-				}
 				int offset = world.random.nextInt(players.size());
 				MutableObject<ServerPlayer> target = new MutableObject<>();
 				for (int i = 0; i < players.size(); i++) {
@@ -121,7 +126,23 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 				}
 				return entity != null;
 			});
-			if (!pendingMobs.isEmpty()) {
+			if (pendingMobs.isEmpty()) {
+				stalledSpawnPasses = 0;
+			} else if (!mobs.isEmpty()) {
+				// waiting for room while the wave is still alive is expected, keep retrying
+				stalledSpawnPasses = 0;
+				spawnCooldown = 20;
+			} else if (++stalledSpawnPasses >= MAX_STALLED_SPAWN_PASSES) {
+				// nothing of this wave is alive, so the failures cannot be caused by a crowded area
+				Loquat.LOGGER.warn(
+						"Dropping {} remaining mob(s) of {} that could not find a spawn position after {} attempts",
+						pendingMobs.size(),
+						lychee$getId(),
+						MAX_STALLED_SPAWN_PASSES);
+				pendingMobs.clear();
+				stalledSpawnPasses = 0;
+				checkIfFinished();
+			} else {
 				spawnCooldown = 20;
 			}
 		}
