@@ -45,13 +45,14 @@ public class SSyncRestrictionPacket extends PacketHandler {
 			Function<Runnable, CompletableFuture<FriendlyByteBuf>> executor,
 			FriendlyByteBuf buf,
 			ServerPlayer sender) {
-		var manager = LoquatClient.get().restrictionOf(ClientHooks.getPlayer());
-		manager.resetForClient();
 		var tag = Objects.requireNonNull(buf.readNbt());
-		Object2IntMap<Area> rules = Objects.requireNonNull(manager.getRules());
-		AreaManager.loadAreas(tag.getList("0", Tag.TAG_COMPOUND), (area, areaTag) -> {
-			rules.put(area, areaTag.getInt("Flags"));
+		return executor.apply(() -> {
+			var manager = LoquatClient.get().restrictionOf(ClientHooks.getPlayer());
+			manager.resetForClient();
+			Object2IntMap<Area> rules = Objects.requireNonNull(manager.getRules());
+			AreaManager.loadAreas(tag.getList("0", Tag.TAG_COMPOUND), (area, areaTag) -> {
+				rules.put(area, areaTag.getInt("Flags"));
+			});
 		});
-		return null;
 	}
 }
