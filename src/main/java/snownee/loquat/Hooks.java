@@ -63,7 +63,10 @@ public interface Hooks {
 			List<Area> areas,
 			StructurePlaceSettings settings,
 			Vec3i size) {
-		manager.removeAllInside(TransformUtil.transform(settings, pos, new AABB(pos, pos.offset(size))));
+		// The cleanup box has to be local (origin at zero) so that transform() translates it exactly once, and its
+		// corners are rotated just like the blocks, which takes care of the swapped size after a 90 degree rotation.
+		AABB localBox = new AABB(BlockPos.ZERO, BlockPos.ZERO.offset(size));
+		manager.removeAllInside(TransformUtil.transform(settings, pos, localBox));
 		for (Area area : areas) {
 			area = TransformUtil.transform(settings, pos, area);
 			if (settings.getBoundingBox() != null && !AABB.of(settings.getBoundingBox()).contains(area.getOrigin())) {
