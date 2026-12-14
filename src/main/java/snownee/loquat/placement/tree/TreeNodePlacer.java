@@ -85,7 +85,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 				Preconditions.checkState(root.getUniqueGroup() == null, "Root node must not have unique group");
 				StepStack steps = new StepStack();
 				steps.push(new Step(defaultStartPiece, defaultValidSpace, defaultStartPos, root));
-				doPlace(root, steps, generationContext.structureTemplateManager(), random, pools);
+				doPlace(root, steps, generationContext.structureTemplateManager(), random, pools, structureId);
 				for (var step : steps) {
 					step.node.tags.addAll(ctx.globalTags);
 					boolean hasTags = !step.node.tags.isEmpty();
@@ -123,8 +123,8 @@ public class TreeNodePlacer implements LoquatPlacer {
 					}
 					structurePiecesBuilder.addPiece(step.piece);
 				}
-			} catch (Throwable e) {
-				Loquat.LOGGER.error("", e);
+			} catch (Exception e) {
+				Loquat.LOGGER.error("Failed to build structure {}", structureId, e);
 			}
 		});
 	}
@@ -134,7 +134,8 @@ public class TreeNodePlacer implements LoquatPlacer {
 			StepStack steps,
 			StructureTemplateManager structureTemplateManager,
 			RandomSource random,
-			Registry<StructureTemplatePool> pools) {
+			Registry<StructureTemplatePool> pools,
+			ResourceLocation structureId) {
 		Step step = steps.peek();
 		StructurePoolElement element = step.piece.getElement();
 		BlockPos blockPos = step.piece.getPosition();
@@ -158,9 +159,19 @@ public class TreeNodePlacer implements LoquatPlacer {
 		for (TreeNode child : node.getChildren()) {
 			String jointName = child.getParentEdge();
 			for (var jigsawBlock : byJointName.get(jointName)) {
-				selectedJigsaw = tryPlaceNode(node, steps, structureTemplateManager, random, pools, child, jigsawBlock, step, false);
+				selectedJigsaw = tryPlaceNode(
+						node,
+						steps,
+						structureTemplateManager,
+						random,
+						pools,
+						structureId,
+						child,
+						jigsawBlock,
+						step,
+						false);
 				if (selectedJigsaw != null) {
-					if (doPlace(child, steps, structureTemplateManager, random, pools)) {
+					if (doPlace(child, steps, structureTemplateManager, random, pools, structureId)) {
 						resolvedJigsaws.add(jigsawBlock);
 						break;
 					}
@@ -185,7 +196,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 			if (fallbackNode == null) {
 				continue;
 			}
-			tryPlaceNode(node, steps, structureTemplateManager, random, pools, fallbackNode, jigsawBlock, step, true);
+			tryPlaceNode(node, steps, structureTemplateManager, random, pools, structureId, fallbackNode, jigsawBlock, step, true);
 		}
 		return true;
 	}
@@ -197,6 +208,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 			StructureTemplateManager structureTemplateManager,
 			RandomSource random,
 			Registry<StructureTemplatePool> pools,
+			ResourceLocation structureId,
 			TreeNode child,
 			StructureTemplate.StructureBlockInfo jigsawBlock,
 			Step parentStep,
@@ -211,7 +223,13 @@ public class TreeNodePlacer implements LoquatPlacer {
 				return null;
 			}
 		}
-		StructureTemplatePool pool = pools.getOptional(child.getPool()).orElseThrow();
+		StructureTemplatePool pool = pools.getOptional(child.getPool()).orElse(null);
+		if (pool == null) {
+			// A broken tree should cost the branch, not the whole structure.
+			Loquat.LOGGER.error("Unknown template pool {} for joint {} in structure {}, skipping the joint",
+					child.getPool(), child.getParentEdge(), structureId);
+			return null;
+		}
 		boolean hasAnyTarget = false;
 		for (StructurePoolElement template : pool.getShuffledTemplates(random)) {
 			if (steps.hasDuplicateElement(child.getUniqueGroup(), template)) {
@@ -250,7 +268,10 @@ public class TreeNodePlacer implements LoquatPlacer {
 				}
 			}
 		}
-		Preconditions.checkState(hasAnyTarget, "No valid targets found for joint %s", child.getParentEdge());
+		if (!hasAnyTarget) {
+			Loquat.LOGGER.warn("No attachable jigsaw block in pool {} for joint {} in structure {}, skipping the joint",
+					child.getPool(), child.getParentEdge(), structureId);
+		}
 		return null;
 	}
 
