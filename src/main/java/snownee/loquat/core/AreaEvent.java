@@ -23,6 +23,9 @@ public abstract class AreaEvent {
 
 	public abstract Type<?> getType();
 
+	public void onRemoved() {
+	}
+
 	public static AreaEvent deserialize(AreaManager manager, CompoundTag data) {
 		var area = manager.get(data.getUUID("Area"));
 		if (area == null) {
