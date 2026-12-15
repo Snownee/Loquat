@@ -3,8 +3,6 @@ package snownee.loquat.util;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.Mirror;
-import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.StructureBlockEntity;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
@@ -19,43 +17,16 @@ public interface TransformUtil {
 		return StructureTemplate.transform(pos, settings.getMirror(), settings.getRotation(), settings.getRotationPivot()).offset(offset);
 	}
 
-	static Vec3 calculateRelativePosition(StructurePlaceSettings settings, BlockPos offset, Vec3 pos) {
-		return transform(settings.getMirror(), settings.getRotation(), settings.getRotationPivot(), pos)
-				.add(offset.getX(), offset.getY(), offset.getZ());
-	}
-
 	/**
-	 * Double precision twin of {@link StructureTemplate#transform(BlockPos, Mirror, Rotation, BlockPos)}.
-	 * {@link StructureTemplate#transform(Vec3, Mirror, Rotation, BlockPos)} mirrors with {@code 1.0 - c} instead of
-	 * {@code -c}, which shifts every mirrored axis by one block. Areas must land on the same grid as the blocks that
-	 * {@code StructureTemplate.placeInWorld} writes, so the math has to match the BlockPos overload exactly.
+	 * Transforms a continuous position. AABB corners must use this overload, not the BlockPos one: block positions are
+	 * block origins, while an AABB max edge is the far side of the last block. The Vec3 overload is exactly the map
+	 * between those continuous coordinates ({@code 1.0 - c} for mirroring, the extra {@code +1} for rotations), so the
+	 * transformed box still covers the transformed blocks. Applying the BlockPos formula to box corners shifts every
+	 * rotated or mirrored box by one block.
 	 */
-	static Vec3 transform(Mirror mirror, Rotation rotation, BlockPos pivot, Vec3 pos) {
-		double x = pos.x;
-		double y = pos.y;
-		double z = pos.z;
-		boolean mirrored = true;
-		switch (mirror) {
-			case LEFT_RIGHT -> z = -z;
-			case FRONT_BACK -> x = -x;
-			default -> mirrored = false;
-		}
-		int pivotX = pivot.getX();
-		int pivotZ = pivot.getZ();
-		switch (rotation) {
-			case COUNTERCLOCKWISE_90 -> {
-				return new Vec3(pivotX - pivotZ + z, y, pivotX + pivotZ - x);
-			}
-			case CLOCKWISE_90 -> {
-				return new Vec3(pivotX + pivotZ - z, y, pivotZ - pivotX + x);
-			}
-			case CLOCKWISE_180 -> {
-				return new Vec3(pivotX + pivotX - x, y, pivotZ + pivotZ - z);
-			}
-			default -> {
-				return mirrored ? new Vec3(x, y, z) : pos;
-			}
-		}
+	static Vec3 calculateRelativePosition(StructurePlaceSettings settings, BlockPos offset, Vec3 pos) {
+		return StructureTemplate.transform(pos, settings.getMirror(), settings.getRotation(), settings.getRotationPivot())
+				.add(offset.getX(), offset.getY(), offset.getZ());
 	}
 
 	static AABB transform(StructurePlaceSettings settings, BlockPos offset, AABB aabb) {
