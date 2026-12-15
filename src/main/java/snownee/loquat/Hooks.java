@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.jetbrains.annotations.Nullable;
@@ -28,6 +29,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessorList;
 import net.minecraft.world.phys.AABB;
@@ -70,11 +72,14 @@ public interface Hooks {
 		List<Area> added = new ArrayList<>(areas.size());
 		LoquatStructurePiece piece = LoquatStructurePiece.current();
 		CompoundTag attachedData = piece == null ? null : piece.loquat$getAttachedData();
+		// Worldgen places a piece once per chunk it touches, with the bounding box set to that chunk. Both the stale
+		// area cleanup and the new area registration are scoped to the chunk holding the area's origin, so every
+		// chunk handles the same set of areas and a later chunk cannot remove what an earlier chunk added.
+		BoundingBox boundingBox = settings.getBoundingBox();
+		Predicate<Area> originFilter = boundingBox == null ? $ -> true : area -> boundingBox.isInside(BlockPos.containing(area.getOrigin()));
 		for (Area area : areas) {
 			area = TransformUtil.transform(settings, pos, area);
-			// BoundingBox is inclusive while AABB.contains treats the max edge as exclusive, so an area whose min
-			// corner sits exactly on the max edge used to be dropped.
-			if (settings.getBoundingBox() != null && !settings.getBoundingBox().isInside(BlockPos.containing(area.getOrigin()))) {
+			if (!originFilter.test(area)) {
 				continue;
 			}
 			if (attachedData != null) {
@@ -92,7 +97,7 @@ public interface Hooks {
 		// Structure templates are placed while a worldgen worker thread fills a chunk, so the actual AreaManager
 		// mutation is deferred to the server thread.
 		AreaManager.submit(level, manager -> {
-			manager.removeAllInside(removeBox);
+			manager.removeAllInside(removeBox, originFilter);
 			manager.addAll(added);
 		});
 	}

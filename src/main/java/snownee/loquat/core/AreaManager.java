@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.mutable.MutableInt;
@@ -326,6 +327,15 @@ public class AreaManager extends SavedData {
 	}
 
 	public boolean removeAllInside(AABB aabb) {
+		return removeAllInside(aabb, null);
+	}
+
+	/**
+	 * Removes areas fully inside {@code aabb}, optionally restricted to areas matching {@code filter}. Jigsaw pieces are
+	 * placed once per chunk, so the caller scopes the stale-area cleanup to the chunk being placed; otherwise a later
+	 * chunk would remove the areas an earlier chunk of the same piece just added.
+	 */
+	public boolean removeAllInside(AABB aabb, @Nullable Predicate<Area> filter) {
 		// Only areas registered in the box's chunks can be fully inside it, so the scan stays proportional to the
 		// number of nearby areas instead of the whole world.
 		Set<Area> candidates = Sets.newHashSet();
@@ -340,7 +350,7 @@ public class AreaManager extends SavedData {
 		}
 		List<Area> toRemove = new ArrayList<>();
 		for (Area area : candidates) {
-			if (area.inside(aabb)) {
+			if (area.inside(aabb) && (filter == null || filter.test(area))) {
 				toRemove.add(area);
 			}
 		}
