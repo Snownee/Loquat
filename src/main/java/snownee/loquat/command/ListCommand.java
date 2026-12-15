@@ -24,6 +24,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.LoquatConfig;
 import snownee.loquat.command.argument.AreaArgument;
@@ -40,8 +41,16 @@ public class ListCommand {
 					var source = ctx.getSource();
 					var manager = AreaManager.of(source.getLevel());
 					Vec3 position = source.getPosition();
-					var areas = manager.areas().stream()
-							.filter($ -> $.getCenter().distanceTo(position) <= LoquatConfig.nearbyRange)
+					int nearbyRange = LoquatConfig.nearbyRange;
+					AABB aabb = new AABB(
+							position.x - nearbyRange,
+							position.y - nearbyRange,
+							position.z - nearbyRange,
+							position.x + nearbyRange,
+							position.y + nearbyRange,
+							position.z + nearbyRange);
+					var areas = manager.byAABB(aabb)
+							.filter($ -> $.getCenter().distanceTo(position) <= nearbyRange)
 							.toList();
 					return list(ctx, areas);
 				})

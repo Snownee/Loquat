@@ -165,5 +165,13 @@ public abstract class Area {
 		public abstract T deserialize(CompoundTag data);
 
 		public abstract CompoundTag serialize(CompoundTag data, T area);
+
+		public Meta meta(CompoundTag data) {
+			T area = deserialize(data);
+			return new Meta(area.getBounds(), area.getChunksIn());
+		}
+
+		public record Meta(Object bounds, LongCollection chunksIn) {
+		}
 	}
 }

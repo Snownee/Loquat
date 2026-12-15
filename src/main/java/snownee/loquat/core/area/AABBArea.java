@@ -108,6 +108,10 @@ public class AABBArea extends Area {
 
 	@Override
 	public LongCollection getChunksIn() {
+		return getChunksIn(aabb);
+	}
+
+	public static LongCollection getChunksIn(AABB aabb) {
 		int minX = SectionPos.blockToSectionCoord(aabb.minX);
 		int minZ = SectionPos.blockToSectionCoord(aabb.minZ);
 		int maxX = SectionPos.blockToSectionCoord(aabb.maxX);
@@ -141,6 +145,12 @@ public class AABBArea extends Area {
 		public CompoundTag serialize(CompoundTag data, AABBArea area) {
 			data.put("AABB", AABBSerializer.write(area.aabb));
 			return data;
+		}
+
+		@Override
+		public Meta meta(CompoundTag data) {
+			AABB aabb = AABBSerializer.read(data.getList("AABB", Tag.TAG_DOUBLE));
+			return new Meta(aabb, AABBArea.getChunksIn(aabb));
 		}
 
 	}

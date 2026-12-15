@@ -50,7 +50,7 @@ public interface Hooks {
 	static void fillFromWorld(AreaManager manager, BlockPos pos, Vec3i size, List<Area> areas) {
 		AABB aabb = new AABB(pos, pos.offset(size));
 		var settings = new StructurePlaceSettings();
-		for (Area area : manager.areas()) {
+		for (Area area : manager.byAABB(aabb).toList()) {
 			if (area.inside(aabb)) {
 				area = TransformUtil.transform(settings, pos.multiply(-1), area);
 				area.setUuid(null);

@@ -62,7 +62,7 @@ public class SelectionManager {
 				Vec3i size = be.getStructureSize();
 				if (size.getX() > 0 && size.getY() > 0 && size.getZ() > 0) {
 					AABB aabb = TransformUtil.getAABB(be);
-					AreaManager.of(world).areas().forEach(area -> {
+					AreaManager.of(world).byAABB(aabb).forEach(area -> {
 						if (area.inside(aabb)) {
 							selectedAreas.add(area.getUuid());
 						}
@@ -85,16 +85,13 @@ public class SelectionManager {
 		} else {
 			if (player.isShiftKeyDown()) {
 				AreaManager manager = AreaManager.of(world);
-				for (Area area : manager.areas()) {
-					if (!area.contains(pos)) {
-						continue;
-					}
+				manager.byPosition(pos).forEach(area -> {
 					if (selectedAreas.contains(area.getUuid())) {
 						selectedAreas.remove(area.getUuid());
 					} else {
 						selectedAreas.add(area.getUuid());
 					}
-				}
+				});
 			} else {
 				if (selections.isEmpty()) {
 					lastOneIncomplete = false;
