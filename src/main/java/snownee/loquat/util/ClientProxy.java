@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -18,14 +19,16 @@ import snownee.loquat.client.LoquatClient;
 public class ClientProxy {
 	public ClientProxy(IEventBus modEventBus) {
 		NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent event) -> {
-			if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+			if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRIPWIRE_BLOCKS) {
 				return;
 			}
 			PoseStack poseStack = event.getPoseStack();
 			Camera camera = event.getCamera();
 			Vec3 pos = camera.getPosition().reverse();
+			MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
 			poseStack.pushPose();
-			LoquatClient.get().render(poseStack, Minecraft.getInstance().renderBuffers().bufferSource(), pos);
+			LoquatClient.get().render(poseStack, bufferSource, pos);
+			bufferSource.endBatch();
 			poseStack.popPose();
 		});
 		NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
