@@ -8,11 +8,19 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
+import net.neoforged.fml.loading.LoadingModList;
 
 public class MixinPlugin implements IMixinConfigPlugin {
 
+	private boolean hasKubeJS;
+
+	private static boolean hasMod(String modid) {
+		return LoadingModList.get().getModFileById(modid) != null;
+	}
+
 	@Override
 	public void onLoad(String mixinPackage) {
+		hasKubeJS = hasMod("kubejs");
 	}
 
 	@Nullable
@@ -23,6 +31,9 @@ public class MixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		if (mixinClassName.startsWith("snownee.loquat.mixin.kubejs.")) {
+			return hasKubeJS;
+		}
 		return true;
 	}
 

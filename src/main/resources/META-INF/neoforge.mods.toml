@@ -28,5 +28,10 @@ modId = "lychee"
 versionRange = "[6.7, )"
 type = "optional"
 
+[[dependencies.loquat]]
+modId = "kubejs"
+versionRange = "[2101.7.2, )"
+type = "optional"
+
 [modproperties.loquat]
 catalogueItemIcon = "minecraft:jigsaw" #Support for Catalogue mod

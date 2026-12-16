@@ -19,6 +19,7 @@
 		"SinglePoolElementAccess",
 		"SinglePoolElementMixin",
 		"StructureTemplateMixin",
+		"kubejs.AreaKubeJSMixin",
 		"neoforge.ZombieMixin"
 	],
 	"client": [

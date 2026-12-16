@@ -21,6 +21,29 @@ repositories {
     mavenCentral()
     maven { url "https://api.modrinth.com/maven" }
     maven { url "https://maven.shedaniel.me/" }
+    maven { url "https://maven.su5ed.dev/releases" }
+    maven {
+        // Shedaniel's maven (Architectury API)
+        url = "https://maven.architectury.dev"
+        content {
+            includeGroup "dev.architectury"
+        }
+    }
+    maven {
+        // saps.dev Maven (KubeJS and Rhino)
+        url = "https://maven.latvian.dev/releases"
+        content {
+            includeGroup "dev.latvian.mods"
+            includeGroup "dev.latvian.apps"
+        }
+    }
+    maven {
+        // For com.github.rtyley:animated-gif-lib-for-java, a KubeJS dependency
+        url 'https://jitpack.io'
+        content {
+            includeGroup "com.github.rtyley"
+        }
+    }
 }
 
 neoForge {
@@ -55,6 +78,7 @@ dependencies {
     implementation "maven.modrinth:kiwi:${project.kiwi_version}+neoforge"
     annotationProcessor "maven.modrinth:kiwi:${project.kiwi_version}+neoforge"
     implementation "maven.modrinth:lychee:${project.lychee_version}+neoforge"
+    implementation "dev.latvian.mods:kubejs-neoforge:${project.kubejs_version}"
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -102,6 +126,7 @@ publishMods {
         requires("kiwi")
         optional("cloth-config")
         optional("lychee")
+        optional("kubejs")
     }
 
     modrinth {
@@ -111,5 +136,6 @@ publishMods {
         requires("kiwi")
         optional("cloth-config")
         optional("lychee")
+        optional("kubejs")
     }
 }
