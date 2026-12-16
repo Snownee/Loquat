@@ -10,6 +10,7 @@
 		"EntityMixin",
 		"JigsawPlacementMixin",
 		"JigsawStructureMixin",
+		"LithiumEntityMixin",
 		"MobMixin",
 		"PlaceCommandMixin",
 		"PlayerMixin",

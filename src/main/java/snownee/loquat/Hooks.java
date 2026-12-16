@@ -46,6 +46,21 @@ import snownee.loquat.util.CommonProxy;
 import snownee.loquat.util.TransformUtil;
 
 public interface Hooks {
+	static List<VoxelShape> addAreaCollisions(List<VoxelShape> shapes, @Nullable Entity entity, AABB expanded) {
+		if (entity == null || entity.getType() != EntityType.PLAYER) {
+			return shapes;
+		}
+		List<VoxelShape> extra = new ArrayList<>();
+		collideWithLoquatAreas(entity, expanded, extra::add);
+		if (extra.isEmpty()) {
+			return shapes;
+		}
+		List<VoxelShape> result = new ArrayList<>(shapes.size() + extra.size());
+		result.addAll(shapes);
+		result.addAll(extra);
+		return result;
+	}
+
 	static void fillFromWorld(AreaManager manager, BlockPos pos, Vec3i size, List<Area> areas) {
 		AABB aabb = new AABB(Vec3.atLowerCornerOf(pos), Vec3.atLowerCornerOf(pos.offset(size)));
 		var settings = new StructurePlaceSettings();
