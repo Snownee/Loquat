@@ -56,11 +56,15 @@ public class AreaManager extends SavedData {
 	private final List<AreaEvent> pendingEvents = ObjectArrayList.of();
 	private final Set<Object> boundsCache = Sets.newHashSet();
 	private final Long2ObjectOpenHashMap<Set<Entry>> chunkLookup = new Long2ObjectOpenHashMap<>();
+	private final AreaSpatialIndex<Entry> spatialIndex = new AreaSpatialIndex<>(entry -> entry.roughAABB);
+	private final List<Entry> candidateEntries = new ArrayList<>();
+	private final Set<Entry> candidateEntrySet = Sets.newHashSet();
 	@Getter
 	private final RestrictInstance fallbackRestriction = new RestrictInstance();
 	private final Map<String, RestrictInstance> restrictions = Maps.newHashMap();
 	private ServerLevel level;
 	private boolean ticking;
+	private long revision;
 
 	public AreaManager() {
 		restrictions.put("*", fallbackRestriction);
@@ -105,7 +109,7 @@ public class AreaManager extends SavedData {
 				}
 				UUID uuid = data.getUUID("UUID");
 				Area.Type.Meta meta = type.meta(data);
-				manager.addEntry(new Entry(uuid, meta.bounds(), meta.chunksIn(), data));
+				manager.addEntry(new Entry(uuid, meta.bounds(), meta.chunksIn(), meta.roughAABB(), data));
 			} catch (AreaLoadException e) {
 				Loquat.LOGGER.error("Skipping area #{}: {}", i, e.getMessage());
 			} catch (Exception e) {
@@ -278,6 +282,8 @@ public class AreaManager extends SavedData {
 		entry.chunksIn.forEach(chunk -> {
 			chunkLookup.computeIfAbsent(chunk, c -> Sets.newHashSet()).add(entry);
 		});
+		spatialIndex.add(entry);
+		revision++;
 		return true;
 	}
 
@@ -321,6 +327,46 @@ public class AreaManager extends SavedData {
 				.filter(Objects::nonNull);
 	}
 
+	public long getRevision() {
+		return revision;
+	}
+
+	/**
+	 * Collects each area whose rough bounds intersect {@code aabb} once. The caller's buffers are cleared and reused
+	 * to avoid per-tick allocations in the player area tracker. Failed lazy loads are detached only after the chunk
+	 * traversal, so the index is never modified while it is being iterated.
+	 */
+	public void collectCandidateAreas(AABB aabb, List<Area> out, Set<Area> seen) {
+		out.clear();
+		seen.clear();
+		List<Entry> failed = null;
+		spatialIndex.query(aabb, candidateEntries, candidateEntrySet);
+		for (int i = 0; i < candidateEntries.size(); i++) {
+			Entry entry = candidateEntries.get(i);
+			Area area = loadEntry(entry);
+			if (area == null) {
+				if (entry.loadFailed && !entry.detachPending) {
+					entry.detachPending = true;
+					if (failed == null) {
+						failed = new ArrayList<>();
+					}
+					failed.add(entry);
+				}
+				continue;
+			}
+			if (seen.add(area)) {
+				out.add(area);
+			}
+		}
+		candidateEntries.clear();
+		candidateEntrySet.clear();
+		if (failed != null) {
+			for (Entry entry : failed) {
+				detach(entry);
+			}
+		}
+	}
+
 	public Stream<Area> byPosition(BlockPos pos) {
 		return byChunk(ChunkPos.asLong(pos)).filter(area -> area.contains(pos));
 	}
@@ -329,31 +375,27 @@ public class AreaManager extends SavedData {
 	 * Candidate query that also includes areas touching the query boundary; callers apply their own exact filter.
 	 */
 	public Stream<Area> byAABB(AABB aabb) {
-		Set<Entry> candidates = Sets.newHashSet();
-		int minX = SectionPos.blockToSectionCoord(aabb.minX);
-		int minZ = SectionPos.blockToSectionCoord(aabb.minZ);
-		int maxX = SectionPos.blockToSectionCoord(aabb.maxX);
-		int maxZ = SectionPos.blockToSectionCoord(aabb.maxZ);
-		for (int x = minX; x <= maxX; x++) {
-			for (int z = minZ; z <= maxZ; z++) {
-				candidates.addAll(chunkLookup.getOrDefault(ChunkPos.asLong(x, z), Set.of()));
-			}
-		}
-		return candidates.stream()
-				.map(this::ensureLoaded)
-				.filter(Objects::nonNull)
-				.filter(area -> {
-					AABB bounds = area.getRoughAABB();
-					return bounds.minX <= aabb.maxX && bounds.maxX >= aabb.minX &&
-							bounds.minY <= aabb.maxY && bounds.maxY >= aabb.minY &&
-							bounds.minZ <= aabb.maxZ && bounds.maxZ >= aabb.minZ;
-				});
+		List<Area> areas = new ArrayList<>();
+		collectCandidateAreas(aabb, areas, Sets.newHashSet());
+		return areas.stream();
 	}
 
 	@Nullable
 	private Area ensureLoaded(Entry entry) {
+		Area area = loadEntry(entry);
+		if (area == null && entry.loadFailed) {
+			detach(entry);
+		}
+		return area;
+	}
+
+	@Nullable
+	private Area loadEntry(Entry entry) {
 		if (entry.area != null) {
 			return entry.area;
+		}
+		if (entry.loadFailed) {
+			return null;
 		}
 		try {
 			Area area = loadArea(entry.rawTag);
@@ -362,7 +404,7 @@ public class AreaManager extends SavedData {
 			return area;
 		} catch (Exception e) {
 			Loquat.LOGGER.error("Failed to load area with UUID {}", entry.uuid, e);
-			detach(entry);
+			entry.loadFailed = true;
 			return null;
 		}
 	}
@@ -377,6 +419,8 @@ public class AreaManager extends SavedData {
 				entriesAtChunk.remove(entry);
 			}
 		});
+		spatialIndex.remove(entry);
+		revision++;
 	}
 
 	public boolean remove(UUID uuid) {
@@ -444,6 +488,8 @@ public class AreaManager extends SavedData {
 				//				}
 			}
 		});
+		spatialIndex.remove(entry);
+		revision++;
 		return entry;
 	}
 
@@ -655,23 +701,28 @@ public class AreaManager extends SavedData {
 		private final UUID uuid;
 		private final Object bounds;
 		private final LongCollection chunksIn;
+		private final AABB roughAABB;
 		@Nullable
 		private CompoundTag rawTag;
 		@Nullable
 		private Area area;
+		private boolean loadFailed;
+		private boolean detachPending;
 
 		private Entry(Area area) {
 			this.uuid = area.getUuid();
 			this.bounds = area.getBounds();
 			this.chunksIn = area.getChunksIn();
+			this.roughAABB = area.getRoughAABB();
 			this.rawTag = null;
 			this.area = area;
 		}
 
-		private Entry(UUID uuid, Object bounds, LongCollection chunksIn, CompoundTag rawTag) {
+		private Entry(UUID uuid, Object bounds, LongCollection chunksIn, AABB roughAABB, CompoundTag rawTag) {
 			this.uuid = uuid;
 			this.bounds = bounds;
 			this.chunksIn = chunksIn;
+			this.roughAABB = roughAABB;
 			this.rawTag = rawTag;
 			this.area = null;
 		}

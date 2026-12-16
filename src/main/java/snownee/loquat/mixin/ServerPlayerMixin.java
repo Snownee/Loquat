@@ -9,17 +9,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import com.google.common.collect.Sets;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.Hooks;
-import snownee.loquat.LoquatConfig;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.Area;
+import snownee.loquat.core.area.PlayerAreaTracker;
 import snownee.loquat.core.select.SelectionManager;
 import snownee.loquat.duck.LoquatServerPlayer;
 
@@ -27,7 +26,7 @@ import snownee.loquat.duck.LoquatServerPlayer;
 public class ServerPlayerMixin implements LoquatServerPlayer {
 
 	@Unique
-	private final Set<Area> loquat$areasIn = Sets.newHashSet();
+	private final PlayerAreaTracker loquat$areaTracker = new PlayerAreaTracker();
 	@Unique
 	private RestrictInstance loquat$restriction;
 	@Unique
@@ -45,10 +44,7 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 		} else {
 			loquat$lastGoodPos = player.position();
 		}
-		if (player.tickCount % LoquatConfig.positionCheckInterval != 0) {
-			return;
-		}
-		Hooks.tickServerPlayer(player, this);
+		loquat$areaTracker.tick(player, AreaManager.of(player.serverLevel()));
 	}
 
 	@WrapMethod(method = "teleportTo(DDD)V")
@@ -60,7 +56,7 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 
 	@Override
 	public Set<Area> loquat$getAreasIn() {
-		return loquat$areasIn;
+		return loquat$areaTracker.getAreasIn();
 	}
 
 	@Override
@@ -85,7 +81,7 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 
 	@Override
 	public void loquat$reset() {
-		loquat$areasIn.clear();
+		loquat$areaTracker.reset();
 		loquat$restriction = null;
 		loquat$lastGoodPos = null;
 		ServerPlayer player = (ServerPlayer) (Object) this;

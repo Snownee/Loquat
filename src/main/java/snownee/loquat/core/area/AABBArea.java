@@ -150,7 +150,7 @@ public class AABBArea extends Area {
 		@Override
 		public Meta meta(CompoundTag data) {
 			AABB aabb = AABBSerializer.read(data.getList("AABB", Tag.TAG_DOUBLE));
-			return new Meta(aabb, AABBArea.getChunksIn(aabb));
+			return new Meta(aabb, AABBArea.getChunksIn(aabb), aabb);
 		}
 
 	}

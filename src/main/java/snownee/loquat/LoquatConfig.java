@@ -22,10 +22,6 @@ public class LoquatConfig {
 
 	public static Item selectionItem = Items.SPECTRAL_ARROW;
 
-	@KiwiConfig.Path("restrict.positionCheckInterval")
-	@KiwiConfig.Range(min = 1)
-	public static int positionCheckInterval = 20;
-
 	@KiwiConfig.Listen("general.selectionItem")
 	public static void selectionItemChanged(String path) {
 		selectionItem = Optional.ofNullable(ResourceLocation.tryParse(selectionItemId)).map(BuiltInRegistries.ITEM::get).orElse(Items.AIR);

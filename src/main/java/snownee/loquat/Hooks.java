@@ -13,7 +13,6 @@ import org.apache.commons.lang3.mutable.MutableObject;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Sets;
-import com.google.common.collect.Streams;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
@@ -99,20 +98,6 @@ public interface Hooks {
 		AreaManager.submit(level, manager -> {
 			manager.removeAllInside(removeBox, originFilter);
 			manager.addAll(added);
-		});
-	}
-
-	static void tickServerPlayer(ServerPlayer player, LoquatServerPlayer loquatPlayer) {
-		AreaManager manager = AreaManager.of(player.serverLevel());
-		long chunkPos = ChunkPos.asLong(player.blockPosition());
-		Set<Area> areasIn = loquatPlayer.loquat$getAreasIn();
-		Streams.concat(manager.byChunk(chunkPos), areasIn.stream()).distinct().toList().forEach(area -> {
-			boolean inside = area.contains(player.getBoundingBox());
-			if (inside && areasIn.add(area)) {
-				CommonProxy.postPlayerEnterArea(player, area);
-			} else if (!inside && areasIn.remove(area)) {
-				CommonProxy.postPlayerLeaveArea(player, area);
-			}
 		});
 	}
 

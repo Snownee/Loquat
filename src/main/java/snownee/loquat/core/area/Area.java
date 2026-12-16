@@ -166,10 +166,10 @@ public abstract class Area {
 
 		public Meta meta(CompoundTag data) {
 			T area = deserialize(data);
-			return new Meta(area.getBounds(), area.getChunksIn());
+			return new Meta(area.getBounds(), area.getChunksIn(), area.getRoughAABB());
 		}
 
-		public record Meta(Object bounds, LongCollection chunksIn) {
+		public record Meta(Object bounds, LongCollection chunksIn, AABB roughAABB) {
 		}
 	}
 }
