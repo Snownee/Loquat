@@ -19,8 +19,7 @@
 		"SinglePoolElementAccess",
 		"SinglePoolElementMixin",
 		"StructureTemplateMixin",
-		"fabric.SlimeMixin",
-		"fabric.ZombieMixin"
+		"neoforge.ZombieMixin"
 	],
 	"client": [
 		"client.MultiPlayerGameModeMixin",

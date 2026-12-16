@@ -1,4 +1,4 @@
-package snownee.loquat.mixin.fabric;
+package snownee.loquat.mixin.neoforge;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

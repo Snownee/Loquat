@@ -28,7 +28,6 @@ public class Loquat {
 			SharedConstants.IS_RUNNING_IN_IDE = true;
 		}
 		hasLychee = Platform.isModLoaded("lychee");
-		LoquatRegistries.init();
 		AreaSelectorOptions.bootstrap();
 		CommonProxy.registerReloadListener(PlaceProgram.LOADER);
 	}

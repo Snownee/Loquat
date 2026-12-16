@@ -5,12 +5,12 @@ import java.util.UUID;
 
 import com.google.common.collect.Lists;
 
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import snownee.kiwi.network.KPacketSender;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PayloadContext;
 import snownee.kiwi.network.PlayPacketHandler;
@@ -35,12 +35,12 @@ public record SSyncSelectionPacket(List<PosSelection> selections, List<UUID> sel
 
 	public static void sync(ServerPlayer player, String newZone) {
 		var manager = SelectionManager.of(player);
-		ServerPlayNetworking.send(
-				player,
+		KPacketSender.send(
 				new SSyncSelectionPacket(
 						Lists.newArrayList(manager.getSelections()),
 						Lists.newArrayList(manager.getSelectedAreas()),
-						newZone));
+						newZone),
+				player);
 	}
 
 	public static class Handler implements PlayPacketHandler<SSyncSelectionPacket> {

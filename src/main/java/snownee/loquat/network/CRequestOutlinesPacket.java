@@ -7,7 +7,6 @@ import java.util.UUID;
 import com.google.common.collect.Lists;
 import com.google.common.math.LongMath;
 
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -15,6 +14,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import snownee.kiwi.network.KPacketSender;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PayloadContext;
 import snownee.kiwi.network.PlayPacketHandler;
@@ -32,11 +32,11 @@ public record CRequestOutlinesPacket(long time, boolean all, List<UUID> uuids) i
 	}
 
 	public static void requestAll(long time) {
-		ClientPlayNetworking.send(new CRequestOutlinesPacket(time, true, List.of()));
+		KPacketSender.sendToServer(new CRequestOutlinesPacket(time, true, List.of()));
 	}
 
 	public static void request(long time, Collection<UUID> uuids) {
-		ClientPlayNetworking.send(new CRequestOutlinesPacket(time, false, Lists.newArrayList(uuids)));
+		KPacketSender.sendToServer(new CRequestOutlinesPacket(time, false, Lists.newArrayList(uuids)));
 	}
 
 	public static class Handler implements PlayPacketHandler<CRequestOutlinesPacket> {

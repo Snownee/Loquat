@@ -5,9 +5,12 @@ import com.mojang.serialization.JsonOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSet;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import snownee.loquat.Loquat;
 import snownee.loquat.util.CommonProxy;
 import snownee.loquat.util.LoquatDataLoader;
+import snownee.lychee.LycheeRegistries;
 import snownee.lychee.mixin.LootContextParamSetsAccess;
 import snownee.lychee.util.action.PostActionTypes;
 
@@ -27,12 +30,16 @@ public class LycheeCompat {
 				return difficulty;
 			});
 
-	public static void init() {
+	public static void init(IEventBus modEventBus) {
 		SPAWNERS.supportsFragment = true;
 		DIFFICULTIES.supportsFragment = true;
 		CommonProxy.registerReloadListener(SPAWNERS);
 		CommonProxy.registerReloadListener(DIFFICULTIES);
-		PostActionTypes.register("loquat:spawn", SpawnMobAction.TYPE);
+		modEventBus.addListener(LycheeCompat::register);
+	}
+
+	private static void register(RegisterEvent event) {
+		event.register(LycheeRegistries.POST_ACTION.key(), $ -> PostActionTypes.register("loquat:spawn", SpawnMobAction.TYPE));
 	}
 
 }

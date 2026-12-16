@@ -2,13 +2,13 @@ package snownee.loquat.network;
 
 import java.util.UUID;
 
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import snownee.kiwi.network.KPacketSender;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PayloadContext;
 import snownee.kiwi.network.PlayPacketHandler;
@@ -27,7 +27,7 @@ public record CSelectAreaPacket(boolean select, UUID uuid) implements CustomPack
 	}
 
 	public static void send(boolean select, UUID uuid) {
-		ClientPlayNetworking.send(new CSelectAreaPacket(select, uuid));
+		KPacketSender.sendToServer(new CSelectAreaPacket(select, uuid));
 	}
 
 	public static class Handler implements PlayPacketHandler<CSelectAreaPacket> {

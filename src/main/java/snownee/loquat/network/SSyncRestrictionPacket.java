@@ -1,7 +1,6 @@
 package snownee.loquat.network;
 
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -11,6 +10,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import snownee.kiwi.network.KPacketSender;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PayloadContext;
 import snownee.kiwi.network.PlayPacketHandler;
@@ -43,7 +43,7 @@ public record SSyncRestrictionPacket(CompoundTag data) implements CustomPacketPa
 		});
 		var tag = new CompoundTag();
 		tag.put("0", listTag);
-		ServerPlayNetworking.send(player, new SSyncRestrictionPacket(tag));
+		KPacketSender.send(new SSyncRestrictionPacket(tag), player);
 	}
 
 	public static class Handler implements PlayPacketHandler<SSyncRestrictionPacket> {

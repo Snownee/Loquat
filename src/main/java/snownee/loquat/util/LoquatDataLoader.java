@@ -18,7 +18,6 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 
-import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.resources.ResourceLocation;
@@ -31,7 +30,7 @@ import snownee.loquat.Loquat;
 import snownee.loquat.spawner.Difficulty;
 import snownee.lychee.util.json.JsonFragmentManager;
 
-public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener implements IdentifiableResourceReloadListener {
+public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener {
 	public static final Gson GSON;
 
 	static {
@@ -58,11 +57,6 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener implem
 		if (Platform.isPhysicalClient()) {
 			ClientProxy.registerDisconnectListener(this::clear);
 		}
-	}
-
-	@Override
-	public ResourceLocation getFabricId() {
-		return id;
 	}
 
 	@Override

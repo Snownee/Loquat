@@ -1,6 +1,8 @@
 plugins {
-    id 'fabric-loom' version '1.19.3'
+    id 'idea'
+    id 'java-library'
     id 'maven-publish'
+    id 'net.neoforged.moddev' version '2.0.147'
     id "io.freefair.lombok" version "8.4"
     id "me.modmuss50.mod-publish-plugin" version "2.+"
 }
@@ -8,93 +10,55 @@ plugins {
 base {
     archivesName = project.archives_base_name
 }
-version = project.minecraft_version + "-Fabric-" + project.mod_version
+version = project.minecraft_version + "-NeoForge-" + project.mod_version
 group = project.maven_group
-var realVersion = project.mod_version + "+fabric"
+var realVersion = project.mod_version + "+neoforge"
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 repositories {
+    mavenLocal()
     mavenCentral()
     maven { url "https://api.modrinth.com/maven" }
-    maven {
-        // Shedaniel's maven (Architectury API)
-        url = "https://maven.architectury.dev"
-        content {
-            includeGroup "dev.architectury"
-        }
-    }
-    maven {
-        // saps.dev Maven (KubeJS and Rhino)
-        url = "https://maven.latvian.dev/releases"
-        content {
-            includeGroup "dev.latvian.mods"
-        }
-    }
-    maven { url "https://maven.parchmentmc.org" }
     maven { url "https://maven.shedaniel.me/" }
-    maven { url = "https://maven.blamejared.com/" }
-    maven { url "https://maven.terraformersmc.com/releases/" }
 }
+
+neoForge {
+    version = project.neo_version
+
+    runs {
+        client {
+            client()
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+        }
+
+        data {
+            data()
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 dependencies {
-    // To change the versions see the gradle.properties file
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings loom.officialMojangMappings()
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-
-    // Fabric API. This is technically optional, but you probably want it anyway.
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-
-    modImplementation(annotationProcessor("maven.modrinth:kiwi:${project.kiwi_version}+fabric"))
-    // Kiwi's annotation processor uses Guava and Gson, which newer Loom no longer puts on the processor path
-    annotationProcessor "com.google.guava:guava:31.1-jre"
-    annotationProcessor "com.google.code.gson:gson:2.10"
-    modImplementation("maven.modrinth:lychee:${project.lychee_version}+fabric")
-    modImplementation("maven.modrinth:modmenu:${project.modmenu_version}")
-    modApi("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
-        exclude(group: "net.fabricmc.fabric-api")
-    }
-    modImplementation("maven.modrinth:jade:${project.jade_version}+fabric")
-    modImplementation("maven.modrinth:lithium:${project.lithium_version}")
-    modImplementation("maven.modrinth:huge-structure-blocks:${project.huge_structure_blocks_version}")
-    modImplementation("maven.modrinth:debugutils:${project.debugutils_version}")
-}
-
-processResources {
-    inputs.property "version", realVersion
-
-    filesMatching("fabric.mod.json") {
-        expand "version": realVersion
-    }
+    implementation "maven.modrinth:kiwi:${project.kiwi_version}+neoforge"
+    annotationProcessor "maven.modrinth:kiwi:${project.kiwi_version}+neoforge"
+    implementation "maven.modrinth:lychee:${project.lychee_version}+neoforge"
 }
 
 tasks.withType(JavaCompile).configureEach {
-    // ensure that the encoding is set to UTF-8, no matter what the system default is
-    // this fixes some edge cases with special characters not displaying correctly
-    // see http://yodaconditions.net/blog/fix-for-java-file-encoding-problems-with-gradle.html
-    // If Javadoc is generated, this must be specified in that task too.
     it.options.encoding = "UTF-8"
-
-    // Minecraft 1.21 upwards uses Java 21. Loom 1.19 runs Gradle on JDK 25, but Lombok 1.18.30 cannot parse that
-    // compiler, so compile with a Java 21 toolchain instead.
-    javaCompiler = javaToolchains.compilerFor {
-        languageVersion = JavaLanguageVersion.of(21)
-    }
-    it.options.release = 21
-}
-
-// Minecraft 1.21.1 cannot run on the Java 25 JVM that Loom 1.19 requires for Gradle,
-// so launch the game with a Java 21 toolchain instead.
-tasks.withType(net.fabricmc.loom.task.RunGameTask).configureEach {
-    javaLauncher = javaToolchains.launcherFor {
-        languageVersion = JavaLanguageVersion.of(21)
-    }
-}
-
-java {
-    // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-    // if it is present.
-    // If you remove this line, sources will not be generated.
-    // withSourcesJar()
 }
 
 jar {
@@ -102,59 +66,50 @@ jar {
     from("LICENSE") {
         rename { "${it}_${project.archives_base_name}" }
     }
+    manifest {
+        attributes([
+                "Implementation-Title"    : project.name,
+                "Implementation-Version"  : realVersion,
+                "Implementation-Timestamp": new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+        ])
+    }
 }
 
-// configure the maven publication
 publishing {
     publications {
         mavenJava(MavenPublication) {
-            // add all the jars that should be included when publishing to maven
-            artifact(remapJar) {
-                builtBy remapJar
+            artifact(tasks.jar) {
+                builtBy tasks.jar
             }
-            // artifact(sourcesJar) {
-            //	 builtBy remapSourcesJar
-            // }
         }
-    }
-
-    // See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
-    repositories {
-        // Add repositories to publish to here.
-        // Notice: This block does NOT have the same function as the block in the top level.
-        // The repositories here will be used for publishing your artifact, not for
-        // retrieving dependencies.
     }
 }
 
 publishMods {
-    file = tasks.remapJar.archiveFile // Fabric 1.21.11 and below publish the remapped jar
+    file = tasks.jar.archiveFile
     changelog = file("CHANGELOG.md").exists() ? file("CHANGELOG.md").text : ""
     type = ['release': STABLE, 'beta': BETA, 'alpha': ALPHA][project.release_type]
-    modLoaders.add("fabric")
-    modLoaders.add("quilt")
-    displayName = "[Fabric $project.supported_version] $project.mod_version"
+    modLoaders.add("neoforge")
+    displayName = "[NeoForge $project.supported_version] $project.mod_version"
     version = realVersion
 
     curseforge {
-        projectId = "396597"
+        projectId = "885292"
         client = true
         server = true
         accessToken = providers.environmentVariable("CURSE_TOKEN")
-        minecraftVersions.add("1.21.1")
-        requires("kiwi-fabric")
+        minecraftVersions.add(project.minecraft_version)
+        requires("kiwi")
         optional("cloth-config")
-        optional("lychee-fabric")
-        optional("huge-structure-blocks")
+        optional("lychee")
     }
 
     modrinth {
         projectId = "xnn6vBkh"
         accessToken = providers.environmentVariable("MODRINTH_TOKEN")
-        minecraftVersions.add("1.21.1")
+        minecraftVersions.add(project.minecraft_version)
         requires("kiwi")
         optional("cloth-config")
         optional("lychee")
-        optional("huge-structure-blocks")
     }
 }

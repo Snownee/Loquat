@@ -1,0 +1,32 @@
+modLoader = "javafml"
+loaderVersion = "*"
+license = "ARR"
+
+[[mods]]
+modId = "loquat"
+version = "${file.jarVersion}"
+displayName = "Loquat"
+authors = "Snownee"
+credits = "SettingDust, zomb_676"
+displayURL = "https://www.curseforge.com/minecraft/mc-mods/loquat-forge"
+description = "Area management tool"
+logoFile = "assets/loquat/logo.png"
+
+[[mixins]]
+config = "loquat.mixins.json"
+
+[[dependencies.loquat]]
+modId = "minecraft"
+versionRange = "[1.21,1.21.2)"
+
+[[dependencies.loquat]]
+modId = "kiwi"
+versionRange = "[15.8.9, )"
+
+[[dependencies.loquat]]
+modId = "lychee"
+versionRange = "[6.7, )"
+type = "optional"
+
+[modproperties.loquat]
+catalogueItemIcon = "minecraft:jigsaw" #Support for Catalogue mod

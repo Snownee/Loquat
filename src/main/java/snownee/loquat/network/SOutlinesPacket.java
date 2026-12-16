@@ -2,7 +2,6 @@ package snownee.loquat.network;
 
 import java.util.Collection;
 
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -11,6 +10,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import snownee.kiwi.network.KPacketSender;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PayloadContext;
 import snownee.kiwi.network.PlayPacketHandler;
@@ -33,7 +33,7 @@ public record SOutlinesPacket(long expire, boolean clear, boolean highlight, Com
 	public static void outlines(ServerPlayer player, long expire, boolean clear, boolean highlight, Collection<Area> areas) {
 		CompoundTag tag = new CompoundTag();
 		tag.put("0", AreaManager.saveAreas(areas));
-		ServerPlayNetworking.send(player, new SOutlinesPacket(expire, clear, highlight, tag));
+		KPacketSender.send(new SOutlinesPacket(expire, clear, highlight, tag), player);
 	}
 
 	public static class Handler implements PlayPacketHandler<SOutlinesPacket> {

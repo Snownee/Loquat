@@ -7,10 +7,9 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.brigadier.ParseResults;
-import com.mojang.brigadier.context.ContextChain;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -26,16 +25,13 @@ public class CommandsMixin {
 
 	@Inject(
 			method = "performCommand",
-			at = @At(value = "INVOKE", target = "Lorg/slf4j/Logger;isDebugEnabled()Z", remap = false),
-			locals = LocalCapture.CAPTURE_FAILSOFT)
+			at = @At(value = "INVOKE", target = "Lorg/slf4j/Logger;isDebugEnabled()Z", remap = false))
 	private void loquat$performCommand(
 			ParseResults<CommandSourceStack> parseResults,
 			String command,
 			CallbackInfo ci,
-			CommandSourceStack commandSourceStack,
-			ContextChain<CommandSourceStack> contextChain,
-			Exception exception,
-			MutableComponent mutableComponent2) {
+			@Local(type = Exception.class) Exception exception,
+			@Local(type = MutableComponent.class) MutableComponent mutableComponent2) {
 		if (!LoquatConfig.debug || LOGGER.isDebugEnabled()) {
 			return;
 		}

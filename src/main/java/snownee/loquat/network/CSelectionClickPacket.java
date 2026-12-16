@@ -1,11 +1,11 @@
 package snownee.loquat.network;
 
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import snownee.kiwi.network.KPacketSender;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PayloadContext;
 import snownee.kiwi.network.PlayPacketHandler;
@@ -22,7 +22,7 @@ public record CSelectionClickPacket(BlockPos pos) implements CustomPacketPayload
 	}
 
 	public static void send(BlockPos pos) {
-		ClientPlayNetworking.send(new CSelectionClickPacket(pos));
+		KPacketSender.sendToServer(new CSelectionClickPacket(pos));
 	}
 
 	public static class Handler implements PlayPacketHandler<CSelectionClickPacket> {
