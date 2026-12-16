@@ -89,6 +89,7 @@ dependencies {
     implementation "maven.modrinth:jade:${project.jade_version}+neoforge"
     implementation "maven.modrinth:huge-structure-blocks:${project.huge_structure_blocks_version}"
     implementation "maven.modrinth:debugutils:${project.debugutils_version}"
+    implementation "maven.modrinth:lithium:${project.lithium_version}"
 
     compileOnly "mezz.jei:jei-${project.minecraft_version}-common-api:${project.jei_version}"
     compileOnly "mezz.jei:jei-${project.minecraft_version}-neoforge-api:${project.jei_version}"
