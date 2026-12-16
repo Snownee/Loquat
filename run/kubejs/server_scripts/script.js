@@ -20,7 +20,7 @@ ServerEvents.recipes(event => {
 		});
 		rooms[random.nextInt(rooms.length)].addChild("door", "loquat:treasure");
 		lastNode = lastNode.addChild("door", "loquat:end");
-		lastNode.lowPriorityProcessors.add(ResourceLocation.tryParse('loquat:replace_diamond'))
+		lastNode.lowPriorityProcessors.add(ID.mc('loquat:replace_diamond'))
 		ctx.root.walk($ => {
 			$.tags.add("test")
 			$.fallbackNodeProvider = joint => {
@@ -68,12 +68,11 @@ LoquatEvents.playerEnteredArea(event => {
 })
 
 BlockEvents.rightClicked('minecraft:diamond_block', event => {
-	if (event.hand != 'MAIN_HAND') {
+	if (event.hand.name() != 'MAIN_HAND') {
 		return
 	}
 	console.log('hi')
-	if (event.block.level.overworld) {
-		Java.loadClass("snownee.kiwi.loader.Platform").getServer().getLevel('minecraft:the_end')
+	if (event.level.isOverworld()) {
 		event.player.runCommandSilent(`execute in loquat:void positioned 0 0 0 run place structure loquat:test`)
 		event.player.runCommandSilent(`execute in loquat:void run tp 0 100 0`)
 	} else {
@@ -85,11 +84,11 @@ BlockEvents.rightClicked('minecraft:diamond_block', event => {
 })
 
 BlockEvents.rightClicked('minecraft:emerald_block', event => {
-	if (event.hand != 'MAIN_HAND') {
+	if (event.hand.name() != 'MAIN_HAND') {
 		return
 	}
 	let areaManager = LoquatAreaManager.of(event.level)
 	let area = areaManager.byTag('aaa').findFirst().get()
-	area.persistentData.foo = "bar"
+	area.getPersistentData().putString("foo", "bar")
 	areaManager.setDirty()
 })
