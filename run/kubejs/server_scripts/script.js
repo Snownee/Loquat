@@ -61,7 +61,7 @@ ServerEvents.recipes(event => {
 LoquatEvents.playerEnteredArea(event => {
 	let tags = event.area.tags
 	if (tags.contains("mob_room") && !tags.contains("spawned")) {
-		event.player.runCommandSilent(`loquat spawn loquat:1 ${event.area.uuid}`)
+		event.player.runCommandSilent(`loquat spawn ${event.area.uuid} loquat:1`)
 		tags.add("spawned")
 		event.areaManager.setChanged([event.area])
 	}
