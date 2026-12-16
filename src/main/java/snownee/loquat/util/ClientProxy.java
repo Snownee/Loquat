@@ -38,7 +38,11 @@ public class ClientProxy {
 
 	public static void registerDisconnectListener(Runnable runnable) {
 		NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
-			runnable.run();
+			// LoggingOut also fires when a new integrated server (singleplayer world) is being created,
+			// with a null connection. Only clear client-side data when actually disconnecting from a server.
+			if (event.getConnection() != null) {
+				runnable.run();
+			}
 		});
 	}
 }
