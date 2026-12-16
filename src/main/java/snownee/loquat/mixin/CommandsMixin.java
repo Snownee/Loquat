@@ -6,10 +6,11 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
 import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.context.ContextChain;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -30,8 +31,9 @@ public class CommandsMixin {
 	private void loquat$performCommand(
 			ParseResults<CommandSourceStack> parseResults,
 			String command,
-			CallbackInfoReturnable<Integer> cir,
+			CallbackInfo ci,
 			CommandSourceStack commandSourceStack,
+			ContextChain<CommandSourceStack> contextChain,
 			Exception exception,
 			MutableComponent mutableComponent2) {
 		if (!LoquatConfig.debug || LOGGER.isDebugEnabled()) {

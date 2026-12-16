@@ -6,6 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
+import net.minecraft.world.level.levelgen.structure.templatesystem.LiquidSettings;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public interface LoquatPlacer {
@@ -18,5 +19,6 @@ public interface LoquatPlacer {
 			VoxelShape defaultValidSpace,
 			int range,
 			Registry<StructureTemplatePool> poolRegistry,
-			PoolElementStructurePiece defaultStartPiece);
+			PoolElementStructurePiece defaultStartPiece,
+			LiquidSettings liquidSettings);
 }

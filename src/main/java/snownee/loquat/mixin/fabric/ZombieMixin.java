@@ -4,14 +4,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
-import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
+import com.llamalad7.mixinextras.sugar.Local;
+
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.monster.Zombie;
 import snownee.loquat.util.CommonProxy;
 
@@ -22,25 +18,12 @@ public class ZombieMixin {
 			method = "hurt",
 			at = @At(
 					value = "INVOKE",
-					target = "Lnet/minecraft/server/level/ServerLevel;addFreshEntityWithPassengers(Lnet/minecraft/world/entity/Entity;)V"),
-			locals = LocalCapture.CAPTURE_FAILSOFT)
+					target = "Lnet/minecraft/server/level/ServerLevel;addFreshEntityWithPassengers(Lnet/minecraft/world/entity/Entity;)V"))
 	private void onReinforcement(
 			DamageSource source,
 			float amount,
 			CallbackInfoReturnable<Boolean> cir,
-			ServerLevel serverLevel,
-			LivingEntity livingEntity,
-			int i,
-			int j,
-			int k,
-			Zombie zombie,
-			int l,
-			int m,
-			int n,
-			int o,
-			BlockPos blockPos,
-			EntityType entityType,
-			SpawnPlacements.Type type) {
+			@Local(type = Zombie.class) Zombie zombie) {
 		CommonProxy.onSuccessiveSpawn((Zombie) (Object) this, zombie);
 	}
 

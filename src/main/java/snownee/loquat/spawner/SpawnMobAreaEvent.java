@@ -16,9 +16,10 @@ import snownee.loquat.LoquatConfig;
 import snownee.loquat.core.AreaEvent;
 import snownee.loquat.core.area.Area;
 import snownee.loquat.util.LoquatUtil;
-import snownee.lychee.core.Job;
-import snownee.lychee.core.LycheeContext;
-import snownee.lychee.core.post.Delay;
+import snownee.lychee.action.Delay;
+import snownee.lychee.context.ActionContext;
+import snownee.lychee.util.context.LycheeContext;
+import snownee.lychee.util.context.LycheeContextKey;
 
 public class SpawnMobAreaEvent extends AreaEvent {
 	@Getter
@@ -67,15 +68,18 @@ public class SpawnMobAreaEvent extends AreaEvent {
 
 	public void newWave(ServerLevel world) {
 		Preconditions.checkArgument(lastWave < spawner.waves.length, "No more wave");
-		LycheeContext.Builder<LycheeContext> builder = new LycheeContext.Builder<>(world);
-		builder.withParameter(LootContextParams.ORIGIN, area.getOrigin());
-		LycheeContext ctx = builder.create(LycheeCompat.LOOT_CONTEXT_PARAM_SET);
+		LycheeContext ctx = new LycheeContext();
+		ctx.put(LycheeContextKey.LEVEL, world);
+		var lootParams = ctx.initLootParams(LycheeCompat.LOOT_CONTEXT_PARAM_SET);
+		lootParams.set(LootContextParams.ORIGIN, area.getOrigin());
+		lootParams.validate();
 		ActiveWave activeWave = new ActiveWave(this, lastWave++, ctx, difficulty.getLevel(world));
+		ctx.put(LycheeContextKey.RECIPE, activeWave);
 		//		if (LoquatConfig.debug) {
 		//			world.getServer().getCommands().performPrefixedCommand(world.getServer().createCommandSourceStack(), "tellraw @a \"Wave %d is coming!\"".formatted(lastWave));
 		//		}
 		Spawner.Wave wave = activeWave.getWave();
-		if (wave.contextual.checkConditions(activeWave, ctx, 1) > 0) {
+		if (wave.contextual.test(activeWave, ctx, 1) > 0) {
 			if (LoquatConfig.debug) {
 				if (lastWave == 1) {
 					LoquatUtil.runCommandSilently(world, "scoreboard objectives add LoquatSpawner dummy");
@@ -91,11 +95,12 @@ public class SpawnMobAreaEvent extends AreaEvent {
 				timeoutInTicks = LongMath.checkedAdd(world.getGameTime(), wave.timeout * 20L);
 			}
 			activeWave.onStart();
-			activeWave.applyPostActions(ctx, 1);
+			ActionContext actionContext = ctx.get(LycheeContextKey.ACTION);
 			if (wave.wait > 0) {
-				ctx.runtime.jobs.push(new Job(new Delay(wave.wait), 1));
+				actionContext.appendAction(ctx, new Delay(wave.wait), 1);
 			}
-			ctx.runtime.run(activeWave, ctx);
+			actionContext.appendActions(ctx, wave.post.stream(), 1);
+			actionContext.run(ctx);
 		}
 	}
 
@@ -113,8 +118,8 @@ public class SpawnMobAreaEvent extends AreaEvent {
 	public static class Type extends AreaEvent.Type<SpawnMobAreaEvent> {
 		@Override
 		public SpawnMobAreaEvent deserialize(Area area, CompoundTag data) {
-			ResourceLocation spawnerId = new ResourceLocation(data.getString("Spawner"));
-			ResourceLocation difficultyId = new ResourceLocation(data.getString("Difficulty"));
+			ResourceLocation spawnerId = ResourceLocation.parse(data.getString("Spawner"));
+			ResourceLocation difficultyId = ResourceLocation.parse(data.getString("Difficulty"));
 			SpawnMobAreaEvent event = new SpawnMobAreaEvent(
 					area,
 					LycheeCompat.SPAWNERS.get(spawnerId),

@@ -16,7 +16,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import snownee.loquat.util.LoquatUtil;
 
 public class Difficulty {
-	public static final ResourceLocation DEFAULT_ID = new ResourceLocation("default");
+	public static final ResourceLocation DEFAULT_ID = ResourceLocation.withDefaultNamespace("default");
 
 	public Provider provider;
 	public DifficultyLevel[] levels;

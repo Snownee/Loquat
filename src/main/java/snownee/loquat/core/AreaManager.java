@@ -25,6 +25,7 @@ import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -69,7 +70,9 @@ public class AreaManager extends SavedData {
 		AreaManagerContainer container = (AreaManagerContainer) level;
 		AreaManager manager = container.loquat$getAreaManager();
 		if (manager == null) {
-			manager = level.getDataStorage().computeIfAbsent(AreaManager::load, AreaManager::new, Loquat.ID);
+			manager = level.getDataStorage().computeIfAbsent(
+					new SavedData.Factory<>(AreaManager::new, (tag, registries) -> load(tag), null),
+					Loquat.ID);
 			manager.level = level;
 			container.loquat$setAreaManager(manager);
 		}
@@ -497,7 +500,7 @@ public class AreaManager extends SavedData {
 	}
 
 	@Override
-	public CompoundTag save(CompoundTag tag) {
+	public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
 		ListTag areaList = new ListTag();
 		for (Entry entry : entries) {
 			if (entry.area != null) {

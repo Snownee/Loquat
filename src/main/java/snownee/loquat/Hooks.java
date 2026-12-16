@@ -48,7 +48,7 @@ import snownee.loquat.util.TransformUtil;
 
 public interface Hooks {
 	static void fillFromWorld(AreaManager manager, BlockPos pos, Vec3i size, List<Area> areas) {
-		AABB aabb = new AABB(pos, pos.offset(size));
+		AABB aabb = new AABB(Vec3.atLowerCornerOf(pos), Vec3.atLowerCornerOf(pos.offset(size)));
 		var settings = new StructurePlaceSettings();
 		for (Area area : manager.byAABB(aabb).toList()) {
 			if (area.inside(aabb)) {
@@ -67,7 +67,7 @@ public interface Hooks {
 			Vec3i size) {
 		// The cleanup box has to be local (origin at zero) so that transform() translates it exactly once, and its
 		// corners are rotated just like the blocks, which takes care of the swapped size after a 90 degree rotation.
-		AABB localBox = new AABB(BlockPos.ZERO, BlockPos.ZERO.offset(size));
+		AABB localBox = new AABB(Vec3.atLowerCornerOf(BlockPos.ZERO), Vec3.atLowerCornerOf(BlockPos.ZERO.offset(size)));
 		AABB removeBox = TransformUtil.transform(settings, pos, localBox);
 		List<Area> added = new ArrayList<>(areas.size());
 		LoquatStructurePiece piece = LoquatStructurePiece.current();

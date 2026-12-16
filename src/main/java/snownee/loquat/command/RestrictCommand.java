@@ -12,6 +12,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.ScoreHolderArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.scores.ScoreHolder;
 import snownee.loquat.command.argument.AreaArgument;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.RestrictInstance;
@@ -57,7 +58,10 @@ public class RestrictCommand {
 			return 0;
 		}
 		var source = ctx.getSource();
-		var names = ScoreHolderArgument.getNames(ctx, "players", () -> List.of("*"));
+		var names = ScoreHolderArgument.getNames(ctx, "players", () -> List.of(ScoreHolder.WILDCARD))
+				.stream()
+				.map(ScoreHolder::getScoreboardName)
+				.collect(java.util.stream.Collectors.toSet());
 		var areas = AreaArgument.getAreas(ctx, "areas");
 		int count = 0;
 		for (Area area : areas) {

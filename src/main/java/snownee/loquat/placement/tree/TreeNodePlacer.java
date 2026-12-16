@@ -31,6 +31,7 @@ import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
 import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
+import net.minecraft.world.level.levelgen.structure.templatesystem.LiquidSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.phys.AABB;
@@ -75,10 +76,11 @@ public class TreeNodePlacer implements LoquatPlacer {
 			VoxelShape defaultValidSpace,
 			int range,
 			Registry<StructureTemplatePool> pools,
-			PoolElementStructurePiece defaultStartPiece) {
+			PoolElementStructurePiece defaultStartPiece,
+			LiquidSettings liquidSettings) {
 		return new Structure.GenerationStub(defaultStartPos, structurePiecesBuilder -> {
 			try {
-				TreeNode root = new TreeNode(new ResourceLocation("start"), null);
+				TreeNode root = new TreeNode(ResourceLocation.withDefaultNamespace("start"), null);
 				// RandomSource.create() seeds itself from RandomSupport.generateUniqueSeed(), which is unrelated to the
 				// world seed. Derive from the generation context instead so the tree stays seed-deterministic.
 				RandomSource random = RandomSource.create(generationContext.random().nextLong());
@@ -88,7 +90,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 				Preconditions.checkState(root.getUniqueGroup() == null, "Root node must not have unique group");
 				StepStack steps = new StepStack();
 				steps.push(new Step(defaultStartPiece, defaultValidSpace, defaultStartPos, root));
-				doPlace(root, steps, generationContext.structureTemplateManager(), random, pools, structureId);
+				doPlace(root, steps, generationContext.structureTemplateManager(), random, pools, structureId, liquidSettings);
 				for (var step : steps) {
 					step.node.tags.addAll(ctx.globalTags);
 					boolean hasTags = !step.node.tags.isEmpty();
@@ -138,7 +140,8 @@ public class TreeNodePlacer implements LoquatPlacer {
 			StructureTemplateManager structureTemplateManager,
 			RandomSource random,
 			Registry<StructureTemplatePool> pools,
-			ResourceLocation structureId) {
+			ResourceLocation structureId,
+			LiquidSettings liquidSettings) {
 		Step step = steps.peek();
 		StructurePoolElement element = step.piece.getElement();
 		BlockPos blockPos = step.piece.getPosition();
@@ -180,9 +183,10 @@ public class TreeNodePlacer implements LoquatPlacer {
 						child,
 						jigsawBlock,
 						step,
-						false);
+						false,
+						liquidSettings);
 				if (selectedJigsaw != null) {
-					if (doPlace(child, steps, structureTemplateManager, random, pools, structureId)) {
+					if (doPlace(child, steps, structureTemplateManager, random, pools, structureId, liquidSettings)) {
 						resolvedJigsaws.add(jigsawBlock);
 						break;
 					}
@@ -207,7 +211,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 			if (fallbackNode == null) {
 				continue;
 			}
-			tryPlaceNode(node, steps, structureTemplateManager, random, pools, structureId, fallbackNode, jigsawBlock, step, true);
+			tryPlaceNode(node, steps, structureTemplateManager, random, pools, structureId, fallbackNode, jigsawBlock, step, true, liquidSettings);
 		}
 		return true;
 	}
@@ -223,7 +227,8 @@ public class TreeNodePlacer implements LoquatPlacer {
 			TreeNode child,
 			StructureTemplate.StructureBlockInfo jigsawBlock,
 			Step parentStep,
-			boolean fallback) {
+			boolean fallback,
+			LiquidSettings liquidSettings) {
 		BlockPos jointPos = parentStep.piece.getPosition().offset(jigsawBlock.pos());
 		Direction direction = JigsawBlock.getFrontFacing(jigsawBlock.state());
 		BlockPos thatJointPos = child.isOffsetTowardsJigsawFront() ? jointPos.relative(direction) : jointPos;
@@ -264,7 +269,8 @@ public class TreeNodePlacer implements LoquatPlacer {
 							thatPiecePos,
 							0,
 							rotation2,
-							boundingBox);
+							boundingBox,
+							liquidSettings);
 					VoxelShape validSpace = steps.peek().validSpace;
 					if (child.isCheckForCollisions() && Shapes.joinIsNotEmpty(
 							validSpace,

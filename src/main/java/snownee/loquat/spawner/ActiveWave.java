@@ -1,19 +1,17 @@
 package snownee.loquat.spawner;
 
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
 
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Sets;
 
-import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
 import net.minecraft.Util;
@@ -26,17 +24,22 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Slime;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.Level;
 import snownee.loquat.Loquat;
 import snownee.loquat.duck.LoquatMob;
 import snownee.loquat.util.CommonProxy;
-import snownee.lychee.core.ActionRuntime;
-import snownee.lychee.core.LycheeContext;
-import snownee.lychee.core.contextual.ContextualHolder;
-import snownee.lychee.core.post.PostAction;
-import snownee.lychee.core.recipe.ILycheeRecipe;
-import snownee.lychee.util.json.JsonPointer;
+import snownee.lychee.context.ActionContext;
+import snownee.lychee.util.context.LycheeContext;
+import snownee.lychee.util.context.LycheeContextKey;
+import snownee.lychee.util.recipe.ILycheeRecipe;
+import snownee.lychee.util.recipe.LycheeRecipeCommonProperties;
 
 public class ActiveWave implements ILycheeRecipe<LycheeContext> {
+
+	private static final RecipeType<ActiveWave> TYPE = new RecipeType<>() {
+	};
 
 	private final SpawnMobAreaEvent event;
 	private final int waveIndex;
@@ -44,6 +47,7 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 	private final Spawner.Wave wave;
 	@Getter
 	private final LycheeContext context;
+	private final LycheeRecipeCommonProperties commonProperties;
 
 	private final ObjectArrayList<SpawnMobAction> pendingMobs = ObjectArrayList.of();
 	private final Set<UUID> mobs = Sets.newHashSet();
@@ -66,6 +70,14 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 		this.wave = event.getSpawner().waves[waveIndex];
 		this.context = context;
 		this.difficulty = difficulty;
+		this.commonProperties = new LycheeRecipeCommonProperties(
+				true,
+				false,
+				Optional.empty(),
+				ILycheeRecipe.DEFAULT_GROUP,
+				wave.contextual,
+				wave.post,
+				net.minecraft.advancements.critereon.MinMaxBounds.Ints.ANY);
 	}
 
 	public static boolean canSuccessiveSpawn(LivingEntity entity) {
@@ -80,7 +92,7 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 				return true;
 			}
 		}
-		if (context.runtime.state == ActionRuntime.State.STOPPED && --proactiveCheckCooldown <= 0) {
+		if (context.get(LycheeContextKey.ACTION).state == ActionContext.State.STOPPED && --proactiveCheckCooldown <= 0) {
 			mobs.removeIf(uuid -> world.getEntity(uuid) == null);
 			checkIfFinished();
 			proactiveCheckCooldown = 60;
@@ -218,7 +230,7 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 		if (isFinished) {
 			return;
 		}
-		isFinished = mobs.isEmpty() && pendingMobs.isEmpty() && context.runtime.state == ActionRuntime.State.STOPPED &&
+		isFinished = mobs.isEmpty() && pendingMobs.isEmpty() && context.get(LycheeContextKey.ACTION).state == ActionContext.State.STOPPED &&
 				successiveSpawnCooldown <= 0;
 	}
 
@@ -226,50 +238,28 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 		return mobs.size() + pendingMobs.size();
 	}
 
-	@Override
 	public ResourceLocation lychee$getId() {
 		return Loquat.id("spawner/%s/%s/%d".formatted(event.getSpawnerId().getNamespace(), event.getSpawnerId().getPath(), waveIndex));
 	}
 
 	@Override
-	public IntList getItemIndexes(JsonPointer jsonPointer) {
-		return IntList.of();
+	public boolean matches(LycheeContext context, Level level) {
+		return true;
 	}
 
 	@Override
-	public Stream<PostAction> getPostActions() {
-		return Stream.of(wave.post);
+	public RecipeSerializer<?> getSerializer() {
+		throw new UnsupportedOperationException();
 	}
 
 	@Override
-	public ContextualHolder getContextualHolder() {
-		return wave.contextual;
+	public RecipeType<?> getType() {
+		return TYPE;
 	}
 
 	@Override
-	public @Nullable String getComment() {
-		return null;
-	}
-
-	@Override
-	public boolean showInRecipeViewer() {
-		return false;
-	}
-
-	@Override
-	public boolean isUnstableContext() {
-		return false;
-	}
-
-	@Override
-	public LycheeContext applyPostActions(LycheeContext ctx, int times) {
-		ctx.enqueueActions(getPostActions(), times, true);
-		return ctx;
-	}
-
-	@Override
-	public Map<JsonPointer, List<PostAction>> getActionGroups() {
-		return Map.of(); //TODO ?
+	public LycheeRecipeCommonProperties commonProperties() {
+		return commonProperties;
 	}
 
 }

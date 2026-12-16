@@ -8,17 +8,17 @@ import org.jetbrains.annotations.Nullable;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.Maps;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import it.unimi.dsi.fastutil.objects.Object2DoubleArrayMap;
 import it.unimi.dsi.fastutil.objects.Object2DoubleMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.GsonHelper;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -27,11 +27,32 @@ import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import snownee.loquat.core.area.Area;
-import snownee.lychee.util.CommonProxy;
 
 public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @Nullable Object2DoubleMap<String> attrs) {
 
-	public static final Map<String, Attribute> SIMPLE_ATTRIBUTES = Maps.newHashMap();
+	private static final Codec<MobEntry> OBJECT_CODEC = RecordCodecBuilder.create(instance -> instance.group(
+			BuiltInRegistries.ENTITY_TYPE.byNameCodec().fieldOf("type").forGetter(MobEntry::type),
+			CompoundTag.CODEC.optionalFieldOf("nbt", new CompoundTag()).forGetter(MobEntry::nbt),
+			Codec.BOOL.optionalFieldOf("randomize", true).forGetter(MobEntry::randomize),
+			Codec.unboundedMap(Codec.STRING, Codec.DOUBLE)
+					.optionalFieldOf("attrs", Map.of())
+					.forGetter($ -> $.attrs() == null ? Map.of() : toMap($.attrs()))
+	).apply(instance, MobEntry::create));
+
+	// The spawner format also allows writing a mob as just its entity type id, e.g. "minecraft:zombie".
+	public static final Codec<MobEntry> CODEC = Codec.withAlternative(
+			OBJECT_CODEC,
+			BuiltInRegistries.ENTITY_TYPE.byNameCodec().xmap(
+					type -> new MobEntry(type, idTag(type), true, null),
+					MobEntry::type));
+
+	private static CompoundTag idTag(EntityType<?> type) {
+		CompoundTag tag = new CompoundTag();
+		tag.putString("id", EntityType.getKey(type).toString());
+		return tag;
+	}
+
+	public static final Map<String, Holder<Attribute>> SIMPLE_ATTRIBUTES = Maps.newHashMap();
 
 	static {
 		SIMPLE_ATTRIBUTES.put("hp", Attributes.MAX_HEALTH);
@@ -44,54 +65,27 @@ public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @
 		SIMPLE_ATTRIBUTES.put("knockback", Attributes.ATTACK_KNOCKBACK);
 	}
 
-	public static MobEntry load(JsonElement json) {
-		if (json.isJsonPrimitive()) {
-			String entityTypeId = json.getAsString();
-			CompoundTag nbt = new CompoundTag();
-			nbt.putString("id", entityTypeId);
-			return new MobEntry(EntityType.byString(entityTypeId).orElseThrow(), nbt, true, null);
-		} else if (json.isJsonObject()) {
-			JsonObject jsonObject = json.getAsJsonObject();
-			String entityTypeId = jsonObject.get("type").getAsString();
-			EntityType<?> entityType = EntityType.byString(entityTypeId).orElseThrow();
-			CompoundTag nbt;
-			if (jsonObject.has("nbt")) {
-				nbt = CommonProxy.jsonToTag(jsonObject.getAsJsonObject("nbt"));
-			} else {
-				nbt = new CompoundTag();
+	private static MobEntry create(EntityType<?> type, CompoundTag nbt, boolean randomize, Map<String, Double> attrs) {
+		nbt.putString("id", EntityType.getKey(type).toString());
+		// the id is required for EntityType.loadEntityRecursive, regardless of what the data file contained
+		Object2DoubleMap<String> attributes = null;
+		if (!attrs.isEmpty()) {
+			attributes = new Object2DoubleArrayMap<>();
+			for (var entry : attrs.entrySet()) {
+				Holder<Attribute> attr = SIMPLE_ATTRIBUTES.computeIfAbsent(
+						entry.getKey(),
+						s -> BuiltInRegistries.ATTRIBUTE.getHolder(ResourceLocation.parse(s)).orElse(null));
+				Preconditions.checkNotNull(attr, "Invalid attribute: " + entry.getKey());
+				attributes.put(entry.getKey(), entry.getValue());
 			}
-			nbt.putString("id", entityTypeId);
-			boolean randomize = GsonHelper.getAsBoolean(jsonObject, "randomize", true);
-			Object2DoubleMap<String> attrs = jsonObject.has("attrs") ? new Object2DoubleArrayMap<>() : null;
-			if (attrs != null) {
-				jsonObject.getAsJsonObject("attrs").entrySet().forEach(entry -> {
-					Attribute attr = SIMPLE_ATTRIBUTES.computeIfAbsent(
-							entry.getKey(),
-							s -> BuiltInRegistries.ATTRIBUTE.get(new ResourceLocation(s)));
-					Preconditions.checkNotNull(attr, "Invalid attribute: " + entry.getKey());
-					attrs.put(entry.getKey(), entry.getValue().getAsDouble());
-				});
-			}
-			return new MobEntry(entityType, nbt, randomize, attrs);
 		}
-		throw new IllegalArgumentException("Invalid mob entry: " + json);
+		return new MobEntry(type, nbt, randomize, attributes);
 	}
 
-	public JsonElement save() {
-		JsonObject jsonObject = new JsonObject();
-		jsonObject.addProperty("type", EntityType.getKey(type).toString());
-		if (nbt.getAllKeys().size() > 1) {
-			jsonObject.add("nbt", CommonProxy.tagToJson(nbt));
-		}
-		if (!randomize) {
-			jsonObject.addProperty("randomize", false);
-		}
-		if (attrs != null) {
-			JsonObject attrsObject = new JsonObject();
-			attrs.forEach(attrsObject::addProperty);
-			jsonObject.add("attrs", attrsObject);
-		}
-		return jsonObject;
+	private static Map<String, Double> toMap(Object2DoubleMap<String> attrs) {
+		Map<String, Double> map = Maps.newHashMap();
+		attrs.forEach(map::put);
+		return map;
 	}
 
 	@Nullable
@@ -101,7 +95,7 @@ public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @
 		Entity entity = EntityType.loadEntityRecursive(nbt.copy(), world, e -> {
 			e.moveTo(pos, e.getYRot(), e.getXRot());
 			if (randomize && e instanceof Mob mob) {
-				mob.finalizeSpawn(world, world.getCurrentDifficultyAt(pos), MobSpawnType.TRIGGERED, null, null);
+				mob.finalizeSpawn(world, world.getCurrentDifficultyAt(pos), MobSpawnType.TRIGGERED, null);
 			}
 			return e;
 		});
@@ -116,7 +110,7 @@ public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @
 		pos.set(result.get());
 		if (attrs != null) {
 			for (Object2DoubleMap.Entry<String> entry : attrs.object2DoubleEntrySet()) {
-				Attribute attr = SIMPLE_ATTRIBUTES.get(entry.getKey());
+				Holder<Attribute> attr = SIMPLE_ATTRIBUTES.get(entry.getKey());
 				Preconditions.checkNotNull(attr, "Invalid attribute: " + entry.getKey());
 				((LivingEntity) entity).getAttribute(attr).setBaseValue(entry.getDoubleValue());
 				if ("hp".equals(entry.getKey())) {

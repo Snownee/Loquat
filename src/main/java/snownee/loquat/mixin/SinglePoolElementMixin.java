@@ -12,6 +12,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
+import net.minecraft.world.level.levelgen.structure.templatesystem.LiquidSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import snownee.loquat.Hooks;
 import snownee.loquat.duck.LoquatStructurePiece;
@@ -23,6 +24,7 @@ public class SinglePoolElementMixin {
 	private void loquat$lowPriorityAddProcessors(
 			Rotation rotation,
 			BoundingBox boundingBox,
+			LiquidSettings liquidSettings,
 			boolean bl,
 			CallbackInfoReturnable<StructurePlaceSettings> cir) {
 		Pair<LoquatStructurePiece, RegistryAccess> pair = LoquatStructurePiece.CURRENT.get();
@@ -40,6 +42,7 @@ public class SinglePoolElementMixin {
 	private void loquat$highPriorityAddProcessors(
 			Rotation rotation,
 			BoundingBox boundingBox,
+			LiquidSettings liquidSettings,
 			boolean bl,
 			CallbackInfoReturnable<StructurePlaceSettings> cir,
 			@Local(type = StructurePlaceSettings.class) StructurePlaceSettings settings) {

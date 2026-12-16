@@ -26,7 +26,6 @@ import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -108,10 +107,9 @@ public abstract class Area {
 		int bestAttemptY = 0;
 		int bestAttemptZ = 0;
 		double bestAttemptScore = Double.NEGATIVE_INFINITY;
-		SpawnPlacements.Type placementType = SpawnPlacements.getPlacementType(entity.getType());
 		for (int i = 0; i < attempts; i++) {
 			getRandomPos(world.random, zoneId, pos);
-			if (NaturalSpawner.isSpawnPositionOk(placementType, world, pos, entity.getType())) {
+			if (SpawnPlacements.isSpawnPositionOk(entity.getType(), world, pos)) {
 				entity.moveTo(pos, entity.getYRot(), entity.getXRot());
 				//				AABBArea aabbArea = new AABBArea(entity.getBoundingBox());
 				//				aabbArea.setUuid(UUID.randomUUID());

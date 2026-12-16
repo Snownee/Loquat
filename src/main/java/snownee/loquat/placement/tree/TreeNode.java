@@ -53,11 +53,11 @@ public class TreeNode {
 
 	public TreeNode(ResourceLocation pool, @Nullable String parentEdge) {
 		this.pool = pool;
-		this.parentEdge = parentEdge == null ? null : new ResourceLocation(parentEdge).toString();
+		this.parentEdge = parentEdge == null ? null : ResourceLocation.parse(parentEdge).toString();
 	}
 
 	public TreeNode addChild(String edgeName, String childPool) {
-		TreeNode child = new TreeNode(new ResourceLocation(childPool), edgeName);
+		TreeNode child = new TreeNode(ResourceLocation.parse(childPool), edgeName);
 		children.add(child);
 		return child;
 	}

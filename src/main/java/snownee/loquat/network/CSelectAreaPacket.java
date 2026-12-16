@@ -1,55 +1,68 @@
 package snownee.loquat.network;
 
-import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 
-import org.jetbrains.annotations.Nullable;
-
-import net.minecraft.network.FriendlyByteBuf;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import snownee.kiwi.network.KiwiPacket;
-import snownee.kiwi.network.PacketHandler;
+import snownee.kiwi.network.PayloadContext;
+import snownee.kiwi.network.PlayPacketHandler;
+import snownee.loquat.Loquat;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.area.Area;
 import snownee.loquat.core.select.SelectionManager;
 
-@KiwiPacket(value = "select_area", dir = KiwiPacket.Direction.PLAY_TO_SERVER)
-public class CSelectAreaPacket extends PacketHandler {
-	public static CSelectAreaPacket I;
+@KiwiPacket
+public record CSelectAreaPacket(boolean select, UUID uuid) implements CustomPacketPayload {
+	public static final Type<CSelectAreaPacket> TYPE = new Type<>(Loquat.id("select_area"));
 
 	@Override
-	@Nullable
-	public CompletableFuture<FriendlyByteBuf> receive(
-			Function<Runnable, CompletableFuture<FriendlyByteBuf>> executor,
-			FriendlyByteBuf buf,
-			@Nullable ServerPlayer sender) {
-		if (!Objects.requireNonNull(sender).hasPermissions(2)) {
-			return null;
-		}
-		boolean select = buf.readBoolean();
-		UUID uuid = buf.readUUID();
-		return executor.apply(() -> {
-			AreaManager manager = AreaManager.of(sender.serverLevel());
-			Area area = manager.get(uuid);
-			if (area == null) {
-				return;
-			}
-			SelectionManager selections = SelectionManager.of(sender);
-			if (select) {
-				selections.getSelectedAreas().add(area.getUuid());
-			} else {
-				selections.getSelectedAreas().remove(area.getUuid());
-			}
-			SSyncSelectionPacket.sync(sender);
-		});
+	public Type<CSelectAreaPacket> type() {
+		return TYPE;
 	}
 
 	public static void send(boolean select, UUID uuid) {
-		I.sendToServer(buf -> {
-			buf.writeBoolean(select);
-			buf.writeUUID(uuid);
-		});
+		ClientPlayNetworking.send(new CSelectAreaPacket(select, uuid));
+	}
+
+	public static class Handler implements PlayPacketHandler<CSelectAreaPacket> {
+		public static final StreamCodec<RegistryFriendlyByteBuf, CSelectAreaPacket> STREAM_CODEC = StreamCodec.composite(
+				ByteBufCodecs.BOOL,
+				CSelectAreaPacket::select,
+				UUIDUtil.STREAM_CODEC,
+				CSelectAreaPacket::uuid,
+				CSelectAreaPacket::new);
+
+		@Override
+		public StreamCodec<RegistryFriendlyByteBuf, CSelectAreaPacket> streamCodec() {
+			return STREAM_CODEC;
+		}
+
+		@Override
+		public void handle(CSelectAreaPacket packet, PayloadContext context) {
+			ServerPlayer sender = context.serverPlayer();
+			if (!sender.hasPermissions(2)) {
+				return;
+			}
+			context.execute(() -> {
+				AreaManager manager = AreaManager.of(sender.serverLevel());
+				Area area = manager.get(packet.uuid());
+				if (area == null) {
+					return;
+				}
+				SelectionManager selections = SelectionManager.of(sender);
+				if (packet.select()) {
+					selections.getSelectedAreas().add(area.getUuid());
+				} else {
+					selections.getSelectedAreas().remove(area.getUuid());
+				}
+				SSyncSelectionPacket.sync(sender);
+			});
+		}
 	}
 }

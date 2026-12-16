@@ -54,7 +54,7 @@ public class LoquatClient {
 			if (ctx.time() + 10 > data.expire) {
 				alpha *= (data.expire - ctx.time()) / 10F;
 			}
-			RenderUtil.renderLineBox(ctx.poseStack, aabb, color.getRed() / 255F, color.getGreen() / 255F, color.getBlue() / 255F, alpha);
+			RenderUtil.renderLineBox(ctx.poseStack, ctx.bufferSource, aabb, color.getRed() / 255F, color.getGreen() / 255F, color.getBlue() / 255F, alpha);
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
 			RenderSystem.enableDepthTest();
@@ -180,7 +180,7 @@ public class LoquatClient {
 						} else {
 							aabb = aabb.deflate(0.2, 0.5, 0.2).move(0, -0.48, 0);
 						}
-						RenderUtil.renderLineBox(context.poseStack, aabb.move(context.pos), 1, 0.6F, 0, alpha);
+						RenderUtil.renderLineBox(context.poseStack, context.bufferSource, aabb.move(context.pos), 1, 0.6F, 0, alpha);
 						DebugRenderer.renderFloatingText(
 								context.poseStack,
 								context.bufferSource,
@@ -200,7 +200,7 @@ public class LoquatClient {
 	private void renderSelections(RenderDebugContext context, ClientLevel level, List<PosSelection> selections) {
 		for (PosSelection selection : selections) {
 			AABB aabb = selection.toAABB().inflate(0.01);
-			RenderUtil.renderLineBox(context.poseStack, aabb.move(context.pos), 0.4F, 0.4F, 1, 1);
+			RenderUtil.renderLineBox(context.poseStack, context.bufferSource, aabb.move(context.pos), 0.4F, 0.4F, 1, 1);
 		}
 	}
 

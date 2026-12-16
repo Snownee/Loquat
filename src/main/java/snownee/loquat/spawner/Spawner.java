@@ -1,25 +1,35 @@
 package snownee.loquat.spawner;
 
+import java.util.List;
+
 import org.jetbrains.annotations.Nullable;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import snownee.loquat.core.AreaManager;
+import snownee.kiwi.util.codec.KCodecs;
 import snownee.loquat.core.area.Area;
-import snownee.lychee.core.contextual.ContextualHolder;
-import snownee.lychee.core.post.PostAction;
+import snownee.lychee.util.action.PostAction;
+import snownee.lychee.util.contextual.ContextualHolder;
 
 public class Spawner {
+	public static final Codec<Spawner> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+			Wave.CODEC.listOf().fieldOf("waves").forGetter($ -> List.of($.waves)),
+			ResourceLocation.CODEC.optionalFieldOf("difficulty", Difficulty.DEFAULT_ID).forGetter($ -> $.difficulty)
+	).apply(instance, Spawner::new));
+
 	public Wave[] waves;
 	public ResourceLocation difficulty = Difficulty.DEFAULT_ID;
 
-	public static class Wave {
-		private static final ContextualHolder EMPTY_CONDITIONS = new ContextualHolder();
+	public Spawner() {
+	}
 
-		public float wait;
-		public int timeout;
-		public ContextualHolder contextual = EMPTY_CONDITIONS;
-		public PostAction[] post = new PostAction[0];
+	public Spawner(List<Wave> waves, ResourceLocation difficulty) {
+		this.waves = waves.toArray(new Wave[0]);
+		this.difficulty = difficulty;
 	}
 
 	public static void spawn(ResourceLocation spawnerId, @Nullable ResourceLocation difficultyId, ServerLevel world, Area area) {
@@ -29,5 +39,29 @@ public class Spawner {
 		}
 		Difficulty difficulty = LycheeCompat.DIFFICULTIES.get(difficultyId);
 		AreaManager.of(world).addEvent(new SpawnMobAreaEvent(area, spawner, spawnerId, difficulty, difficultyId));
+	}
+
+	public static class Wave {
+		public static final Codec<Wave> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+				Codec.FLOAT.optionalFieldOf("wait", 0F).forGetter($ -> $.wait),
+				Codec.INT.optionalFieldOf("timeout", 0).forGetter($ -> $.timeout),
+				ContextualHolder.CODEC.optionalFieldOf("contextual", ContextualHolder.EMPTY).forGetter($ -> $.contextual),
+				KCodecs.compactList(PostAction.CODEC).optionalFieldOf("post", List.of()).forGetter($ -> $.post)
+		).apply(instance, Wave::new));
+
+		public float wait;
+		public int timeout;
+		public ContextualHolder contextual = ContextualHolder.EMPTY;
+		public List<PostAction> post = List.of();
+
+		public Wave() {
+		}
+
+		public Wave(float wait, int timeout, ContextualHolder contextual, List<PostAction> post) {
+			this.wait = wait;
+			this.timeout = timeout;
+			this.contextual = contextual;
+			this.post = post;
+		}
 	}
 }

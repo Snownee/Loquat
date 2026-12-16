@@ -86,8 +86,8 @@ public class AreaSelectorParser {
 	public AreaSelector getSelector() {
 		AABB aabb;
 		if (this.deltaX == null && this.deltaY == null && this.deltaZ == null) {
-			if (this.distance.getMax() != null) {
-				double d0 = this.distance.getMax();
+			if (this.distance.max().isPresent()) {
+				double d0 = this.distance.max().get();
 				aabb = new AABB(-d0, -d0, -d0, d0 + 1.0, d0 + 1.0, d0 + 1.0);
 			} else {
 				aabb = null;
@@ -291,7 +291,7 @@ public class AreaSelectorParser {
 	public void thenDistance() throws CommandSyntaxException {
 		int i = reader.getCursor();
 		MinMaxBounds.Doubles range = MinMaxBounds.Doubles.fromReader(reader);
-		if (range.getMin() != null && range.getMin() < 0.0 || range.getMax() != null && range.getMax() < 0.0) {
+		if (range.min().map($ -> $ < 0.0).orElse(false) || range.max().map($ -> $ < 0.0).orElse(false)) {
 			reader.setCursor(i);
 			throw EntitySelectorOptions.ERROR_RANGE_NEGATIVE.createWithContext(reader);
 		} else {

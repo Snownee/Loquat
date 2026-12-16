@@ -1,19 +1,23 @@
 package snownee.loquat.spawner;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.google.common.base.Preconditions;
-import com.google.gson.JsonObject;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import lombok.Getter;
-import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.util.GsonHelper;
-import snownee.lychee.core.LycheeContext;
-import snownee.lychee.core.post.PostAction;
-import snownee.lychee.core.post.PostActionType;
-import snownee.lychee.core.recipe.ILycheeRecipe;
+import snownee.lychee.util.action.PostAction;
+import snownee.lychee.util.action.PostActionCommonProperties;
+import snownee.lychee.util.action.PostActionType;
+import snownee.lychee.util.context.LycheeContext;
+import snownee.lychee.util.recipe.ILycheeRecipe;
 
-public class SpawnMobAction extends PostAction {
+public class SpawnMobAction implements PostAction {
 	public static final Type TYPE = new Type();
 
+	private final PostActionCommonProperties commonProperties;
 	@Getter
 	private final MobEntry mob;
 	@Getter
@@ -21,14 +25,15 @@ public class SpawnMobAction extends PostAction {
 	@Getter
 	private final String zone;
 
-	public SpawnMobAction(MobEntry mob, int count, String zone) {
+	public SpawnMobAction(PostActionCommonProperties commonProperties, MobEntry mob, int count, String zone) {
+		this.commonProperties = commonProperties;
 		this.mob = mob;
 		this.count = count;
 		this.zone = zone;
 	}
 
 	@Override
-	protected void apply(ILycheeRecipe<?> recipe, LycheeContext ctx, int times) {
+	public void apply(@Nullable ILycheeRecipe<?> recipe, LycheeContext ctx, int times) {
 		Preconditions.checkArgument(recipe instanceof ActiveWave);
 		ActiveWave wave = (ActiveWave) recipe;
 		int count = (int) (this.count * wave.getMobAmountMultiplier());
@@ -38,34 +43,26 @@ public class SpawnMobAction extends PostAction {
 	}
 
 	@Override
-	public PostActionType<?> getType() {
+	public PostActionType<?> type() {
 		return TYPE;
 	}
 
-	public static class Type extends PostActionType<SpawnMobAction> {
-		@Override
-		public SpawnMobAction fromJson(JsonObject jsonObject) {
-			MobEntry mob = MobEntry.load(jsonObject.get("mob"));
-			int count = GsonHelper.getAsInt(jsonObject, "count", 1);
-			String zone = GsonHelper.getAsString(jsonObject, "zone", "0");
-			return new SpawnMobAction(mob, count, zone);
-		}
+	@Override
+	public PostActionCommonProperties commonProperties() {
+		return commonProperties;
+	}
+
+	public static class Type implements PostActionType<SpawnMobAction> {
+		public static final MapCodec<SpawnMobAction> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+				PostActionCommonProperties.MAP_CODEC.forGetter(SpawnMobAction::commonProperties),
+				MobEntry.CODEC.fieldOf("mob").forGetter(SpawnMobAction::getMob),
+				Codec.INT.optionalFieldOf("count", 1).forGetter(SpawnMobAction::getCount),
+				Codec.STRING.optionalFieldOf("zone", "0").forGetter(SpawnMobAction::getZone)
+		).apply(instance, SpawnMobAction::new));
 
 		@Override
-		public void toJson(SpawnMobAction spawnMobAction, JsonObject jsonObject) {
-			jsonObject.add("mob", spawnMobAction.mob.save());
-			jsonObject.addProperty("count", spawnMobAction.count);
-			jsonObject.addProperty("zone", spawnMobAction.zone);
-		}
-
-		@Override
-		public SpawnMobAction fromNetwork(FriendlyByteBuf friendlyByteBuf) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void toNetwork(SpawnMobAction spawnMobAction, FriendlyByteBuf friendlyByteBuf) {
-			throw new UnsupportedOperationException();
+		public MapCodec<SpawnMobAction> codec() {
+			return CODEC;
 		}
 	}
 }

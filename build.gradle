@@ -1,14 +1,13 @@
 plugins {
-    id 'fabric-loom' version '1.10.5'
+    id 'fabric-loom' version '1.19.3'
     id 'maven-publish'
     id "io.freefair.lombok" version "8.4"
     id "me.modmuss50.mod-publish-plugin" version "2.+"
 }
 
-sourceCompatibility = JavaVersion.VERSION_17
-targetCompatibility = JavaVersion.VERSION_17
-
-archivesBaseName = project.archives_base_name
+base {
+    archivesName = project.archives_base_name
+}
 version = project.minecraft_version + "-Fabric-" + project.mod_version
 group = project.maven_group
 var realVersion = project.mod_version + "+fabric"
@@ -49,24 +48,15 @@ dependencies {
     // Kiwi's annotation processor uses Guava and Gson, which newer Loom no longer puts on the processor path
     annotationProcessor "com.google.guava:guava:31.1-jre"
     annotationProcessor "com.google.code.gson:gson:2.10"
-    modImplementation("maven.modrinth:lychee:5.2.2+fabric")
+    modImplementation("maven.modrinth:lychee:${project.lychee_version}+fabric")
     modImplementation("maven.modrinth:modmenu:${project.modmenu_version}")
     modApi("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
         exclude(group: "net.fabricmc.fabric-api")
     }
-    modImplementation("maven.modrinth:jade:11.13.3+fabric")
-    modImplementation("maven.modrinth:lithium:mc1.20.1-0.11.4-fabric")
-    modImplementation("maven.modrinth:huge-structure-blocks:1.20.1-1.1.10")
-    modImplementation("maven.modrinth:debugutils:1.20.1-1.0.5")
-
-    modImplementation("dev.latvian.mods:kubejs-fabric:${project.kubejs_version}")
-}
-
-loom {
-    //accessWidenerPath = file("src/main/resources/${project.mod_id}.accesswidener")
-    mixin {
-        defaultRefmapName = "${project.mod_id}.refmap.json"
-    }
+    modImplementation("maven.modrinth:jade:${project.jade_version}+fabric")
+    modImplementation("maven.modrinth:lithium:${project.lithium_version}")
+    modImplementation("maven.modrinth:huge-structure-blocks:${project.huge_structure_blocks_version}")
+    modImplementation("maven.modrinth:debugutils:${project.debugutils_version}")
 }
 
 processResources {
@@ -84,8 +74,20 @@ tasks.withType(JavaCompile).configureEach {
     // If Javadoc is generated, this must be specified in that task too.
     it.options.encoding = "UTF-8"
 
-    // Minecraft 1.18 (1.18-pre2) upwards uses Java 17.
-    it.options.release = 17
+    // Minecraft 1.21 upwards uses Java 21. Loom 1.19 runs Gradle on JDK 25, but Lombok 1.18.30 cannot parse that
+    // compiler, so compile with a Java 21 toolchain instead.
+    javaCompiler = javaToolchains.compilerFor {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+    it.options.release = 21
+}
+
+// Minecraft 1.21.1 cannot run on the Java 25 JVM that Loom 1.19 requires for Gradle,
+// so launch the game with a Java 21 toolchain instead.
+tasks.withType(net.fabricmc.loom.task.RunGameTask).configureEach {
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
 }
 
 java {
@@ -98,7 +100,7 @@ java {
 jar {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from("LICENSE") {
-        rename { "${it}_${project.archivesBaseName}" }
+        rename { "${it}_${project.archives_base_name}" }
     }
 }
 
@@ -139,24 +141,20 @@ publishMods {
         client = true
         server = true
         accessToken = providers.environmentVariable("CURSE_TOKEN")
-        minecraftVersions.add("1.20")
-        minecraftVersions.add("1.20.1")
+        minecraftVersions.add("1.21.1")
         requires("kiwi-fabric")
         optional("cloth-config")
         optional("lychee-fabric")
-        optional("kubejs")
         optional("huge-structure-blocks")
     }
 
     modrinth {
         projectId = "xnn6vBkh"
         accessToken = providers.environmentVariable("MODRINTH_TOKEN")
-        minecraftVersions.add("1.20")
-        minecraftVersions.add("1.20.1")
+        minecraftVersions.add("1.21.1")
         requires("kiwi")
         optional("cloth-config")
         optional("lychee")
-        optional("kubejs")
         optional("huge-structure-blocks")
     }
 }

@@ -31,7 +31,7 @@ public abstract class AreaEvent {
 		if (area == null) {
 			return null;
 		}
-		AreaEvent.Type<?> type = LoquatRegistries.AREA_EVENT.get(new ResourceLocation(data.getString("Type")));
+		AreaEvent.Type<?> type = LoquatRegistries.AREA_EVENT.get(ResourceLocation.parse(data.getString("Type")));
 		AreaEvent event = type.deserialize(area, data);
 		event.ticksExisted = data.getInt("Ticks");
 		return event;

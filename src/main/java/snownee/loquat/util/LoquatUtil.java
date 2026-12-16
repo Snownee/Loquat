@@ -3,6 +3,9 @@ package snownee.loquat.util;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+
+import net.minecraft.commands.CommandResultCallback;
 import net.minecraft.commands.CommandSigningContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
@@ -19,7 +22,11 @@ import net.minecraft.world.phys.Vec3;
 public interface LoquatUtil {
 
 	static int runCommandSilently(ServerLevel world, String command) {
-		return world.getServer().getCommands().performPrefixedCommand(new SilentCommandSourceStack(world), command);
+		try {
+			return world.getServer().getCommands().getDispatcher().execute(command, new SilentCommandSourceStack(world));
+		} catch (CommandSyntaxException e) {
+			return 0;
+		}
 	}
 
 	static void emptyBlocks(ServerLevel world, Supplier<Stream<BlockPos>> supplier) {
@@ -52,11 +59,10 @@ public interface LoquatUtil {
 					world.getServer(),
 					null,
 					true,
-					(commandContext, bl, i) -> {},
+					CommandResultCallback.EMPTY,
 					EntityAnchorArgument.Anchor.FEET,
 					CommandSigningContext.ANONYMOUS,
-					TaskChainer.immediate(world.getServer()),
-					i -> {});
+					TaskChainer.immediate(world.getServer()));
 		}
 	}
 

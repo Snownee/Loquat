@@ -12,7 +12,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 @Mixin(SinglePoolElement.class)
 public interface SinglePoolElementAccess {
 
-	@Accessor
+	@Accessor("template")
 	Either<ResourceLocation, StructureTemplate> getTemplate();
 
 }

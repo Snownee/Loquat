@@ -26,12 +26,10 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 import snownee.kiwi.loader.Platform;
-import snownee.kiwi.util.Util;
+import snownee.kiwi.util.KUtil;
 import snownee.loquat.Loquat;
 import snownee.loquat.spawner.Difficulty;
-import snownee.lychee.core.contextual.ContextualHolder;
-import snownee.lychee.core.post.PostAction;
-import snownee.lychee.fragment.Fragments;
+import snownee.lychee.util.json.JsonFragmentManager;
 
 public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener implements IdentifiableResourceReloadListener {
 	public static final Gson GSON;
@@ -43,10 +41,6 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener implem
 				.setLenient()
 				.registerTypeAdapter(ResourceLocation.class, new ResourceLocation.Serializer())
 				.registerTypeAdapter(Difficulty.Provider.class, new Difficulty.DifficultyProviderSerializer());
-		if (Loquat.hasLychee) {
-			gsonBuilder.registerTypeAdapter(PostAction.class, new PostActionSerializer());
-			gsonBuilder.registerTypeAdapter(ContextualHolder.class, new ContextualHolderSerializer());
-		}
 		GSON = gsonBuilder.create();
 	}
 
@@ -74,10 +68,11 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener implem
 	@Override
 	protected void apply(Map<ResourceLocation, JsonElement> map, ResourceManager resourceManager, ProfilerFiller profilerFiller) {
 		Map<ResourceLocation, T> loaded = Maps.newHashMap();
+		JsonFragmentManager fragmentManager = supportsFragment ? new JsonFragmentManager(resourceManager) : null;
 		map.forEach((id, json) -> {
 			try {
-				if (supportsFragment) {
-					Fragments.INSTANCE.process(json);
+				if (fragmentManager != null) {
+					fragmentManager.process(json);
 				}
 				T object = parser.apply(json);
 				if (object != null) {
@@ -102,30 +97,8 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener implem
 	private CompletableFuture<Suggestions> suggest(CommandContext<SharedSuggestionProvider> context, SuggestionsBuilder builder) {
 		String s = builder.getRemaining().toLowerCase(Locale.ROOT);
 		SharedSuggestionProvider.filterResources(objects.keySet(), s, Function.identity(), id -> {
-			builder.suggest(Util.trimRL(id));
+			builder.suggest(KUtil.trimRL(id));
 		});
 		return builder.buildFuture();
-	}
-
-	private static class PostActionSerializer implements JsonDeserializer<PostAction> {
-		@Override
-		public PostAction deserialize(
-				JsonElement jsonElement,
-				Type type,
-				JsonDeserializationContext jsonDeserializationContext) throws JsonParseException {
-			return PostAction.parse(jsonElement.getAsJsonObject());
-		}
-	}
-
-	private static class ContextualHolderSerializer implements JsonDeserializer<ContextualHolder> {
-		@Override
-		public ContextualHolder deserialize(
-				JsonElement jsonElement,
-				Type type,
-				JsonDeserializationContext jsonDeserializationContext) throws JsonParseException {
-			ContextualHolder holder = new ContextualHolder();
-			holder.parseConditions(jsonElement);
-			return holder;
-		}
 	}
 }

@@ -2,88 +2,84 @@ package snownee.loquat.network;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
-
-import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Lists;
 import com.google.common.math.LongMath;
 
-import net.minecraft.network.FriendlyByteBuf;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import snownee.kiwi.network.KiwiPacket;
-import snownee.kiwi.network.PacketHandler;
+import snownee.kiwi.network.PayloadContext;
+import snownee.kiwi.network.PlayPacketHandler;
+import snownee.loquat.Loquat;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.area.Area;
 
-@KiwiPacket(value = "request_outlines", dir = KiwiPacket.Direction.PLAY_TO_SERVER)
-public class CRequestOutlinesPacket extends PacketHandler {
-	public static CRequestOutlinesPacket I;
+@KiwiPacket
+public record CRequestOutlinesPacket(long time, boolean all, List<UUID> uuids) implements CustomPacketPayload {
+	public static final Type<CRequestOutlinesPacket> TYPE = new Type<>(Loquat.id("request_outlines"));
 
 	@Override
-	@Nullable
-	public CompletableFuture<FriendlyByteBuf> receive(
-			Function<Runnable, CompletableFuture<FriendlyByteBuf>> executor,
-			FriendlyByteBuf buf,
-			@Nullable ServerPlayer sender) {
-		if (!Objects.requireNonNull(sender).hasPermissions(2)) {
-			return null;
-		}
-		long delta = buf.readVarLong();
-		boolean all = buf.readBoolean();
-		List<UUID> requested = null;
-		if (!all) {
-			int size = buf.readVarInt();
-			if (size < 0 || size > buf.readableBytes() / 16) {
-				return null;
-			}
-			requested = Lists.newArrayListWithCapacity(size);
-			for (int i = 0; i < size; i++) {
-				requested.add(buf.readUUID());
-			}
-		}
-		List<UUID> uuids = requested;
-		return executor.apply(() -> {
-			ServerLevel level = sender.serverLevel();
-			long expire = LongMath.saturatedAdd(delta, level.getGameTime());
-			AreaManager manager = AreaManager.of(level);
-			List<Area> areas;
-			if (all) {
-				areas = manager.areas();
-			} else {
-				areas = Lists.newArrayListWithCapacity(uuids.size());
-				for (UUID uuid : uuids) {
-					Area area = manager.get(uuid);
-					if (area != null) {
-						areas.add(area);
-					}
-				}
-			}
-			if (!areas.isEmpty()) {
-				SOutlinesPacket.outlines(sender, expire, false, true, areas);
-			}
-		});
+	public Type<CRequestOutlinesPacket> type() {
+		return TYPE;
 	}
 
 	public static void requestAll(long time) {
-		I.sendToServer(buf -> {
-			buf.writeVarLong(time);
-			buf.writeBoolean(true);
-		});
+		ClientPlayNetworking.send(new CRequestOutlinesPacket(time, true, List.of()));
 	}
 
 	public static void request(long time, Collection<UUID> uuids) {
-		I.sendToServer(buf -> {
-			buf.writeVarLong(time);
-			buf.writeBoolean(false);
-			buf.writeVarInt(uuids.size());
-			for (UUID uuid : uuids) {
-				buf.writeUUID(uuid);
+		ClientPlayNetworking.send(new CRequestOutlinesPacket(time, false, Lists.newArrayList(uuids)));
+	}
+
+	public static class Handler implements PlayPacketHandler<CRequestOutlinesPacket> {
+		public static final StreamCodec<RegistryFriendlyByteBuf, CRequestOutlinesPacket> STREAM_CODEC = StreamCodec.composite(
+				ByteBufCodecs.VAR_LONG,
+				CRequestOutlinesPacket::time,
+				ByteBufCodecs.BOOL,
+				CRequestOutlinesPacket::all,
+				UUIDUtil.STREAM_CODEC.apply(ByteBufCodecs.list()),
+				CRequestOutlinesPacket::uuids,
+				CRequestOutlinesPacket::new);
+
+		@Override
+		public StreamCodec<RegistryFriendlyByteBuf, CRequestOutlinesPacket> streamCodec() {
+			return STREAM_CODEC;
+		}
+
+		@Override
+		public void handle(CRequestOutlinesPacket packet, PayloadContext context) {
+			ServerPlayer sender = context.serverPlayer();
+			if (!sender.hasPermissions(2)) {
+				return;
 			}
-		});
+			context.execute(() -> {
+				ServerLevel level = sender.serverLevel();
+				long expire = LongMath.saturatedAdd(packet.time(), level.getGameTime());
+				AreaManager manager = AreaManager.of(level);
+				List<Area> areas;
+				if (packet.all()) {
+					areas = manager.areas();
+				} else {
+					areas = Lists.newArrayListWithCapacity(packet.uuids().size());
+					for (UUID uuid : packet.uuids()) {
+						Area area = manager.get(uuid);
+						if (area != null) {
+							areas.add(area);
+						}
+					}
+				}
+				if (!areas.isEmpty()) {
+					SOutlinesPacket.outlines(sender, expire, false, true, areas);
+				}
+			});
+		}
 	}
 }

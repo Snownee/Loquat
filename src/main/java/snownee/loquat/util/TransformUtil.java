@@ -63,7 +63,7 @@ public interface TransformUtil {
 		BlockPos start = be.getBlockPos().offset(be.getStructurePos());
 		BlockPos end = calculateRelativePosition(settings, start, new BlockPos(be.getStructureSize()));
 		start = calculateRelativePosition(settings, start, BlockPos.ZERO);
-		return new AABB(start, end);
+		return new AABB(Vec3.atLowerCornerOf(start), Vec3.atLowerCornerOf(end));
 	}
 
 }

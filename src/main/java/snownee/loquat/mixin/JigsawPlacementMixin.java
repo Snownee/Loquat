@@ -19,8 +19,11 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilder;
+import net.minecraft.world.level.levelgen.structure.pools.DimensionPadding;
 import net.minecraft.world.level.levelgen.structure.pools.JigsawPlacement;
 import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
+import net.minecraft.world.level.levelgen.structure.pools.alias.PoolAliasLookup;
+import net.minecraft.world.level.levelgen.structure.templatesystem.LiquidSettings;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -32,15 +35,14 @@ import snownee.loquat.placement.LoquatPlacer;
 /**
  * Replaces the vanilla start stub of a jigsaw structure with a Loquat placer when one is registered for the structure.
  * <p>
- * The previous version injected at the {@code GenerationStub.<init>} invocation and had to declare all 19 locals in
- * scope there, which broke on any change to the method body. Wrapping the {@code NEW} instead only needs the
- * constructor arguments, the method parameters, and the three locals the stub is built from.
+ * Wrapping the {@code NEW} of the {@code GenerationStub} only needs the constructor arguments, the method parameters,
+ * and the three locals the stub is built from, so it stays stable across changes to the method body.
  */
 @Mixin(JigsawPlacement.class)
 public class JigsawPlacementMixin {
 
 	@WrapOperation(
-			method = "addPieces(Lnet/minecraft/world/level/levelgen/structure/Structure$GenerationContext;Lnet/minecraft/core/Holder;Ljava/util/Optional;ILnet/minecraft/core/BlockPos;ZLjava/util/Optional;I)Ljava/util/Optional;",
+			method = "addPieces(Lnet/minecraft/world/level/levelgen/structure/Structure$GenerationContext;Lnet/minecraft/core/Holder;Ljava/util/Optional;ILnet/minecraft/core/BlockPos;ZLjava/util/Optional;ILnet/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup;Lnet/minecraft/world/level/levelgen/structure/pools/DimensionPadding;Lnet/minecraft/world/level/levelgen/structure/templatesystem/LiquidSettings;)Ljava/util/Optional;",
 			at = @At(
 					value = "NEW",
 					target = "(Lnet/minecraft/core/BlockPos;Ljava/util/function/Consumer;)Lnet/minecraft/world/level/levelgen/structure/Structure$GenerationStub;"))
@@ -56,6 +58,9 @@ public class JigsawPlacementMixin {
 			boolean useExpansionHack,
 			Optional<Heightmap.Types> projectStartToHeightmap,
 			int maxDistanceFromCenter,
+			PoolAliasLookup poolAliasLookup,
+			DimensionPadding dimensionPadding,
+			LiquidSettings liquidSettings,
 			@Local(type = Registry.class) Registry<StructureTemplatePool> poolRegistry,
 			@Local(type = PoolElementStructurePiece.class) PoolElementStructurePiece defaultStartPiece,
 			@Local(type = BoundingBox.class) BoundingBox boundingBox) {
@@ -68,10 +73,12 @@ public class JigsawPlacementMixin {
 		// start piece's own box.
 		AABB aabb = new AABB(
 				defaultStartPos.getX() - maxDistanceFromCenter,
-				defaultStartPos.getY() - maxDistanceFromCenter,
+				Math.max(defaultStartPos.getY() - maxDistanceFromCenter,
+						context.heightAccessor().getMinBuildHeight() + dimensionPadding.bottom()),
 				defaultStartPos.getZ() - maxDistanceFromCenter,
 				defaultStartPos.getX() + maxDistanceFromCenter + 1,
-				defaultStartPos.getY() + maxDistanceFromCenter + 1,
+				Math.min(defaultStartPos.getY() + maxDistanceFromCenter + 1,
+						context.heightAccessor().getMaxBuildHeight() - dimensionPadding.top()),
 				defaultStartPos.getZ() + maxDistanceFromCenter + 1);
 		VoxelShape defaultValidSpace = Shapes.join(Shapes.create(aabb), Shapes.create(AABB.of(boundingBox)), BooleanOp.ONLY_FIRST);
 		return placer.place(
@@ -81,7 +88,8 @@ public class JigsawPlacementMixin {
 				defaultValidSpace,
 				maxDistanceFromCenter,
 				poolRegistry,
-				defaultStartPiece);
+				defaultStartPiece,
+				liquidSettings);
 	}
 
 }
