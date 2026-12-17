@@ -55,6 +55,7 @@ public class LoquatClient {
 	private final List<String> recentZoneNames = Lists.newArrayList();
 	private final Map<UUID, AimAnimation> aimAnimations = Maps.newHashMap();
 	private final Set<UUID> dragVisited = Sets.newHashSet();
+	private final List<AABBArea> selectedForcefields = Lists.newArrayList();
 	private ResourceKey<Level> lastDimension;
 	private boolean outlineMode;
 	private boolean draggingAim;
@@ -97,6 +98,10 @@ public class LoquatClient {
 	@Nullable
 	public Area getAimedArea() {
 		return aimedArea;
+	}
+
+	public List<AABBArea> getSelectedForcefields() {
+		return selectedForcefields;
 	}
 
 	public boolean beginAimDrag(LocalPlayer player) {
@@ -169,6 +174,7 @@ public class LoquatClient {
 			clearDebugAreas();
 		}
 		lastDimension = level.dimension();
+		selectedForcefields.clear();
 		SelectionManager selectionManager = SelectionManager.of(player);
 		updateAim(player, selectionManager, time, now);
 		updateAimDrag(player);
@@ -310,7 +316,19 @@ public class LoquatClient {
 					}
 				});
 			}
-			Objects.requireNonNull(renderers.get(data.area.getType())).accept(context, data);
+			if (data.type == DebugAreaType.SELECTED) {
+				AABBArea area = (AABBArea) data.area;
+				selectedForcefields.add(area);
+				float alpha = 1;
+				if (context.time() + 10 > data.expire) {
+					alpha *= (data.expire - context.time()) / 10F;
+				}
+				var color = DebugAreaType.SELECTED.color;
+				int stroke = ARGB.color((int) (alpha * 255), color.getRed(), color.getGreen(), color.getBlue());
+				emitBox(area, GizmoStyle.stroke(stroke, 1.0F));
+			} else {
+				Objects.requireNonNull(renderers.get(data.area.getType())).accept(context, data);
+			}
 		}
 	}
 

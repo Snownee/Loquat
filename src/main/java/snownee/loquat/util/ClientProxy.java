@@ -11,6 +11,7 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import snownee.loquat.Loquat;
+import snownee.loquat.client.ForcefieldRenderer;
 import snownee.loquat.client.LoquatClient;
 import snownee.loquat.core.select.SelectionManager;
 
@@ -19,6 +20,9 @@ public class ClientProxy {
 	public ClientProxy(IEventBus modEventBus) {
 		NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent.AfterTranslucentFeatures event) -> {
 			LoquatClient.get().render();
+		});
+		NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent.AfterWeather event) -> {
+			ForcefieldRenderer.render();
 		});
 		NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
 			LoquatClient.get().setOutlineMode(false);
