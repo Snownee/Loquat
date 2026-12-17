@@ -12,7 +12,6 @@ import java.util.UUID;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -23,6 +22,8 @@ import org.jetbrains.annotations.Nullable;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.MapCodec;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongCollection;
@@ -35,9 +36,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
@@ -45,9 +45,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.phys.AABB;
 import snownee.loquat.Loquat;
-import snownee.loquat.LoquatRegistries;
 import snownee.loquat.core.area.Area;
-import snownee.loquat.core.area.Zone;
 import snownee.loquat.duck.AreaManagerContainer;
 import snownee.loquat.duck.LoquatServerPlayer;
 import snownee.loquat.mixin.SavedDataStorageAccess;
@@ -56,7 +54,9 @@ import snownee.loquat.network.SSyncRestrictionPacket;
 
 public class AreaManager extends SavedData {
 
-	private static final Codec<AreaManager> CODEC = CompoundTag.CODEC.xmap(AreaManager::load, manager -> manager.save(new CompoundTag()));
+	public static final Codec<AreaManager> CODEC = CompoundTag.CODEC.comapFlatMap(
+			tag -> DataResult.success(load(tag)),
+			manager -> manager.save(new CompoundTag()));
 	public static final SavedDataType<AreaManager> TYPE = new SavedDataType<AreaManager>(Loquat.id("manager"), AreaManager::new, CODEC);
 
 	private final List<Entry> entries = ObjectArrayList.of();
@@ -137,12 +137,10 @@ public class AreaManager extends SavedData {
 			try {
 				CompoundTag data = areaList.getCompoundOrEmpty(i);
 				Area.Type<?> type = getAreaType(data);
-				if (!data.contains("UUID")) {
-					Loquat.LOGGER.error("Skipping area #{}: missing UUID", i);
-					continue;
-				}
-				UUID uuid = data.read("UUID", UUIDUtil.CODEC).orElseThrow();
-				Area.Type.Meta meta = type.meta(data);
+				UUID uuid = UUIDUtil.CODEC.fieldOf("UUID").codec().parse(NbtOps.INSTANCE, data)
+						.getOrThrow(AreaLoadException::new);
+				Area.Type.Meta meta = type.metaCodec().codec().parse(NbtOps.INSTANCE, data)
+						.getOrThrow(AreaLoadException::new);
 				manager.addEntry(new Entry(uuid, meta.bounds(), meta.chunksIn(), meta.roughAABB(), data));
 			} catch (AreaLoadException e) {
 				Loquat.LOGGER.error("Skipping area #{}: {}", i, e.getMessage());
@@ -150,28 +148,36 @@ public class AreaManager extends SavedData {
 				Loquat.LOGGER.error("Skipping area #{}: failed to load", i, e);
 			}
 		}
-		for (Tag t : tag.getListOrEmpty("Events")) {
+		ListTag eventList = tag.getListOrEmpty("Events");
+		MapCodec<AreaEvent> eventCodec = AreaEvent.mapCodec(manager);
+		for (int i = 0; i < eventList.size(); i++) {
 			try {
-				AreaEvent event = AreaEvent.deserialize(manager, (CompoundTag) t);
-				if (event != null) {
-					manager.events.add(event);
-				}
+				CompoundTag data = eventList.getCompoundOrEmpty(i);
+				AreaEvent event = eventCodec.codec().parse(NbtOps.INSTANCE, data).getOrThrow(AreaLoadException::new);
+				manager.events.add(event);
 			} catch (Exception e) {
 				Loquat.LOGGER.error("Failed to load area event", e);
 			}
 		}
 		if (tag.contains("Restrictions")) {
 			CompoundTag restrictions = tag.getCompoundOrEmpty("Restrictions");
-			if (restrictions.contains("*")) {
-				manager.fallbackRestriction.deserializeNBT(manager, restrictions.getListOrEmpty("*"));
-			}
 			for (String key : restrictions.keySet()) {
-				if (key.equals("*")) {
-					continue;
+				ListTag list = restrictions.getListOrEmpty(key);
+				List<RestrictInstance.Rule> rules = new ArrayList<>();
+				for (Tag raw : list) {
+					if (!(raw instanceof CompoundTag ruleTag)) {
+						Loquat.LOGGER.error("Skipping invalid restriction rule in {}", key);
+						continue;
+					}
+					RestrictInstance.Rule.CODEC.parse(NbtOps.INSTANCE, ruleTag)
+							.resultOrPartial(msg -> Loquat.LOGGER.error("Skipping invalid restriction rule in {}: {}", key, msg))
+							.ifPresent(rules::add);
 				}
-				RestrictInstance restrictInstance = manager.getOrCreateRestrictInstance(key);
-				restrictInstance.deserializeNBT(manager, restrictions.getListOrEmpty(key));
-				manager.restrictions.put(key, restrictInstance);
+				if (key.equals("*")) {
+					manager.fallbackRestriction.applyRules(rules, manager);
+				} else {
+					manager.getOrCreateRestrictInstance(key).applyRules(rules, manager);
+				}
 			}
 		}
 		manager.setDirty(false);
@@ -179,99 +185,31 @@ public class AreaManager extends SavedData {
 	}
 
 	public static ListTag saveAreas(Collection<Area> areas) {
-		return saveAreas(areas, false, null);
-	}
-
-	@SuppressWarnings("rawtypes")
-	public static ListTag saveAreas(Collection<Area> areas, boolean skipMetadata, @Nullable BiConsumer<Area, CompoundTag> consumer) {
 		ListTag tag = new ListTag();
 		for (Area area : areas) {
-			tag.add(saveArea(area, skipMetadata, consumer));
+			tag.add(Area.CODEC.encodeStart(NbtOps.INSTANCE, area).getOrThrow(IllegalStateException::new));
 		}
 		return tag;
 	}
 
-	@SuppressWarnings("rawtypes")
-	private static CompoundTag saveArea(Area area, boolean skipMetadata, @Nullable BiConsumer<Area, CompoundTag> consumer) {
-		CompoundTag data = new CompoundTag();
-		if (!skipMetadata) {
-			if (area.getUuid() != null) {
-				data.store("UUID", UUIDUtil.CODEC, area.getUuid());
-			}
-			if (!area.getTags().isEmpty()) {
-				data.put("Tags", area.getTags().stream().map(StringTag::valueOf).collect(ListTag::new, ListTag::add, ListTag::add));
-			}
-			if (!area.getZones().isEmpty()) {
-				CompoundTag zones = new CompoundTag();
-				area.getZones().forEach((name, zone) -> zones.put(name, zone.serialize(new CompoundTag())));
-				data.put("Zones", zones);
-			}
-			if (area.getAttachedData() != null && !area.getAttachedData().isEmpty()) {
-				data.put("Data", area.getAttachedData());
-			}
-		}
-		data.putString("Type", LoquatRegistries.AREA.getKey(area.getType()).toString());
-		((Area.Type) area.getType()).serialize(data, area);
-		if (consumer != null) {
-			consumer.accept(area, data);
-		}
-		return data;
-	}
-
 	public static List<Area> loadAreas(ListTag tag) {
 		List<Area> areas = new ArrayList<>(tag.size());
-		loadAreas(tag, (area, data) -> areas.add(area));
-		return areas;
-	}
-
-	public static void loadAreas(ListTag tag, BiConsumer<Area, CompoundTag> consumer) {
 		for (int i = 0; i < tag.size(); i++) {
 			try {
 				CompoundTag data = tag.getCompoundOrEmpty(i);
-				Area area = loadArea(data);
-				consumer.accept(area, data);
+				areas.add(Area.CODEC.parse(NbtOps.INSTANCE, data).getOrThrow(AreaLoadException::new));
 			} catch (AreaLoadException e) {
 				Loquat.LOGGER.error("Skipping area #{}: {}", i, e.getMessage());
 			} catch (Exception e) {
 				Loquat.LOGGER.error("Skipping area #{}: failed to load", i, e);
 			}
 		}
+		return areas;
 	}
 
 	private static Area.Type<?> getAreaType(CompoundTag data) {
-		if (!(data.get("Type") instanceof StringTag)) {
-			throw new AreaLoadException("missing Type");
-		}
-		String typeString = data.getStringOr("Type", "");
-		Identifier typeId = Identifier.tryParse(typeString);
-		Area.Type<?> type = typeId == null ? null : LoquatRegistries.AREA.getValue(typeId);
-		if (type == null) {
-			throw new AreaLoadException("unknown Type " + typeString);
-		}
-		return type;
-	}
-
-	private static Area loadArea(CompoundTag data) {
-		Area area = getAreaType(data).deserialize(data);
-		if (data.contains("UUID")) {
-			area.setUuid(data.read("UUID", UUIDUtil.CODEC).orElseThrow());
-		}
-		if (data.contains("Tags")) {
-			ListTag tags = data.getListOrEmpty("Tags");
-			for (int j = 0; j < tags.size(); j++) {
-				area.getTags().add(tags.getStringOr(j, ""));
-			}
-		}
-		if (data.contains("Zones")) {
-			CompoundTag zones = data.getCompoundOrEmpty("Zones");
-			for (String name : zones.keySet()) {
-				area.getZones().put(name, Zone.deserialize(zones.getCompoundOrEmpty(name)));
-			}
-		}
-		if (data.contains("Data")) {
-			area.setAttachedData(data.getCompoundOrEmpty("Data"));
-		}
-		return area;
+		return Area.TYPE_CODEC.fieldOf("Type").codec().parse(NbtOps.INSTANCE, data)
+				.getOrThrow(AreaLoadException::new);
 	}
 
 	public boolean add(Area area) {
@@ -433,7 +371,7 @@ public class AreaManager extends SavedData {
 			return null;
 		}
 		try {
-			Area area = loadArea(entry.rawTag);
+			Area area = Area.CODEC.parse(NbtOps.INSTANCE, entry.rawTag).getOrThrow(IllegalArgumentException::new);
 			entry.area = area;
 			entry.rawTag = null;
 			return area;
@@ -584,23 +522,28 @@ public class AreaManager extends SavedData {
 		ListTag areaList = new ListTag();
 		for (Entry entry : entries) {
 			if (entry.area != null) {
-				areaList.add(saveArea(entry.area, false, null));
+				areaList.add(Area.CODEC.encodeStart(NbtOps.INSTANCE, entry.area).getOrThrow(IllegalStateException::new));
 			} else {
 				areaList.add(entry.rawTag);
 			}
 		}
 		tag.put("Areas", areaList);
 		ListTag eventList = new ListTag();
+		MapCodec<AreaEvent> eventCodec = AreaEvent.mapCodec(this);
 		for (AreaEvent event : events) {
 			if (event.isFinished()) {
 				continue;
 			}
-			eventList.add(event.serialize(new CompoundTag()));
+			eventList.add(eventCodec.codec().encodeStart(NbtOps.INSTANCE, event).getOrThrow(IllegalStateException::new));
 		}
 		tag.put("Events", eventList);
 		CompoundTag restrictionsData = new CompoundTag();
 		for (Map.Entry<String, RestrictInstance> entry : restrictions.entrySet()) {
-			entry.getValue().serializeNBT(this).ifPresent($ -> restrictionsData.put(entry.getKey(), $));
+			List<RestrictInstance.Rule> rules = entry.getValue().rulesToSerialize();
+			if (!rules.isEmpty()) {
+				restrictionsData.put(entry.getKey(), RestrictInstance.Rule.LIST_CODEC.encodeStart(NbtOps.INSTANCE, rules)
+						.getOrThrow(IllegalStateException::new));
+			}
 		}
 		tag.put("Restrictions", restrictionsData);
 		return tag;

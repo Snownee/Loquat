@@ -12,13 +12,23 @@ import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.base.Preconditions;
+import com.mojang.datafixers.util.Pair;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
+import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.longs.LongCollection;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.Vec3i;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
@@ -30,8 +40,72 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlac
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import snownee.loquat.LoquatRegistries;
 
 public abstract class Area {
+	public static final Codec<Area.Type<?>> TYPE_CODEC = Codec.lazyInitialized(() -> LoquatRegistries.AREA.byNameCodec());
+	private static final MapCodec<Area> TYPE_MAP_CODEC = TYPE_CODEC.dispatchMap("Type", Area::getType, Area.Type::codec);
+	public static final MapCodec<Area> MAP_CODEC = Codec.mapPair(Metadata.MAP_CODEC, TYPE_MAP_CODEC).xmap(
+			pair -> attachMetadata(pair.getFirst(), pair.getSecond()),
+			area -> Pair.of(metadataOf(area), area));
+	public static final Codec<Area> CODEC = MAP_CODEC.codec();
+
+	private static final StreamCodec<ByteBuf, Area.Type<?>> TYPE_STREAM_CODEC = Identifier.STREAM_CODEC.map(
+			id -> {
+				Area.Type<?> type = LoquatRegistries.AREA.getValue(id);
+				if (type == null) {
+					throw new IllegalArgumentException("Unknown area type: " + id);
+				}
+				return type;
+			},
+			type -> LoquatRegistries.AREA.getKey(type));
+	private static final StreamCodec<ByteBuf, Optional<UUID>> UUID_STREAM_CODEC = ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC);
+	private static final StreamCodec<ByteBuf, List<String>> TAGS_STREAM_CODEC = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list());
+	private static final StreamCodec<ByteBuf, Optional<CompoundTag>> DATA_STREAM_CODEC = ByteBufCodecs.OPTIONAL_COMPOUND_TAG;
+	private static final StreamCodec<ByteBuf, Map<String, Zone>> ZONES_STREAM_CODEC = new StreamCodec<>() {
+		@Override
+		public Map<String, Zone> decode(ByteBuf buf) {
+			int size = ByteBufCodecs.VAR_INT.decode(buf);
+			Map<String, Zone> zones = new HashMap<>(size);
+			for (int i = 0; i < size; i++) {
+				String name = ByteBufCodecs.STRING_UTF8.decode(buf);
+				zones.put(name, Zone.STREAM_CODEC.decode(buf));
+			}
+			return zones;
+		}
+
+		@Override
+		public void encode(ByteBuf buf, Map<String, Zone> zones) {
+			ByteBufCodecs.VAR_INT.encode(buf, zones.size());
+			zones.forEach((name, zone) -> {
+				ByteBufCodecs.STRING_UTF8.encode(buf, name);
+				Zone.STREAM_CODEC.encode(buf, zone);
+			});
+		}
+	};
+	public static final StreamCodec<RegistryFriendlyByteBuf, Area> STREAM_CODEC = new StreamCodec<>() {
+		@Override
+		public Area decode(RegistryFriendlyByteBuf buf) {
+			Area.Type<?> type = TYPE_STREAM_CODEC.decode(buf);
+			Area area = decodeTyped(type, buf);
+			UUID_STREAM_CODEC.decode(buf).ifPresent(area::setUuid);
+			area.getTags().addAll(TAGS_STREAM_CODEC.decode(buf));
+			area.getZones().putAll(ZONES_STREAM_CODEC.decode(buf));
+			DATA_STREAM_CODEC.decode(buf).ifPresent(area::setAttachedData);
+			return area;
+		}
+
+		@Override
+		public void encode(RegistryFriendlyByteBuf buf, Area area) {
+			TYPE_STREAM_CODEC.encode(buf, area.getType());
+			encodeTyped(area, buf);
+			UUID_STREAM_CODEC.encode(buf, Optional.ofNullable(area.getUuid()));
+			TAGS_STREAM_CODEC.encode(buf, List.copyOf(area.getTags()));
+			ZONES_STREAM_CODEC.encode(buf, area.getZones());
+			DATA_STREAM_CODEC.encode(buf, Optional.ofNullable(area.getAttachedData()).filter($ -> !$.isEmpty()));
+		}
+	};
+
 	@Getter
 	private final Set<String> tags = new LinkedHashSet<>(4);
 	@Getter
@@ -44,6 +118,45 @@ public abstract class Area {
 	@Setter
 	@Nullable
 	private CompoundTag attachedData;
+
+	@SuppressWarnings({"rawtypes", "unchecked"})
+	private static void encodeTyped(Area area, RegistryFriendlyByteBuf buf) {
+		((StreamCodec) area.getType().streamCodec()).encode(buf, area);
+	}
+
+	@SuppressWarnings({"rawtypes", "unchecked"})
+	private static Area decodeTyped(Area.Type<?> type, RegistryFriendlyByteBuf buf) {
+		return (Area) ((StreamCodec) type.streamCodec()).decode(buf);
+	}
+
+	private static Area attachMetadata(Metadata metadata, Area area) {
+		metadata.uuid().ifPresent(area::setUuid);
+		metadata.tags().ifPresent(tags -> area.getTags().addAll(tags));
+		metadata.zones().ifPresent(zones -> area.getZones().putAll(zones));
+		metadata.data().ifPresent(area::setAttachedData);
+		return area;
+	}
+
+	private static Metadata metadataOf(Area area) {
+		return new Metadata(
+				Optional.ofNullable(area.getUuid()),
+				area.getTags().isEmpty() ? Optional.empty() : Optional.of(List.copyOf(area.getTags())),
+				area.getZones().isEmpty() ? Optional.empty() : Optional.of(Map.copyOf(area.getZones())),
+				area.getAttachedData() == null || area.getAttachedData().isEmpty() ? Optional.empty() : Optional.of(area.getAttachedData()));
+	}
+
+	private record Metadata(
+			Optional<UUID> uuid,
+			Optional<List<String>> tags,
+			Optional<Map<String, Zone>> zones,
+			Optional<CompoundTag> data) {
+		private static final MapCodec<Metadata> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+				UUIDUtil.CODEC.optionalFieldOf("UUID").forGetter(Metadata::uuid),
+				Codec.STRING.listOf().optionalFieldOf("Tags").forGetter(Metadata::tags),
+				Codec.unboundedMap(Codec.STRING, Zone.CODEC).optionalFieldOf("Zones").forGetter(Metadata::zones),
+				CompoundTag.CODEC.optionalFieldOf("Data").forGetter(Metadata::data)
+		).apply(instance, Metadata::new));
+	}
 
 	public abstract boolean contains(int x, int y, int z);
 
@@ -160,14 +273,11 @@ public abstract class Area {
 	public abstract Optional<VoxelShape> getVoxelShape();
 
 	public static abstract class Type<T extends Area> {
-		public abstract T deserialize(CompoundTag data);
+		public abstract MapCodec<T> codec();
 
-		public abstract CompoundTag serialize(CompoundTag data, T area);
+		public abstract MapCodec<Meta> metaCodec();
 
-		public Meta meta(CompoundTag data) {
-			T area = deserialize(data);
-			return new Meta(area.getBounds(), area.getChunksIn(), area.getRoughAABB());
-		}
+		public abstract StreamCodec<RegistryFriendlyByteBuf, T> streamCodec();
 
 		public record Meta(Object bounds, LongCollection chunksIn, AABB roughAABB) {
 		}

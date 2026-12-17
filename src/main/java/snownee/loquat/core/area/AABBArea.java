@@ -5,6 +5,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import com.mojang.datafixers.util.Either;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.MapCodec;
+
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongList;
@@ -12,8 +17,9 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.phys.AABB;
@@ -23,11 +29,28 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import snownee.loquat.AreaTypes;
 import snownee.loquat.util.AABBSerializer;
 import snownee.loquat.util.LoquatUtil;
+import snownee.loquat.util.StreamCodecUtil;
 import snownee.loquat.util.TransformUtil;
 
 public class AABBArea extends Area {
 
 	private static final double TOUCH_EPSILON = 1e-6;
+	private static final MapCodec<List<AABB>> BOXES_MAP_CODEC = Codec.mapEither(
+			AABBSerializer.CODEC.listOf().fieldOf("AABBs"),
+			AABBSerializer.CODEC.fieldOf("AABB").xmap(aabb -> List.of(aabb), list -> list.get(0)))
+			.xmap(either -> either.map(list -> list, list -> list),
+					boxes -> boxes.size() == 1 ? Either.right(boxes) : Either.left(boxes));
+	private static final MapCodec<AABBArea> MAP_CODEC = BOXES_MAP_CODEC.flatXmap(
+			AABBArea::create,
+			area -> DataResult.success(area.getAabbs()));
+	private static final MapCodec<Area.Type.Meta> META_MAP_CODEC = BOXES_MAP_CODEC.flatXmap(
+			boxes -> create(boxes).map(area -> new Area.Type.Meta(area.getBounds(), area.getChunksIn(), area.getRoughAABB())),
+			AABBArea::boxesOfMeta);
+	public static final StreamCodec<RegistryFriendlyByteBuf, AABBArea> STREAM_CODEC = StreamCodecUtil.registryFriendly(
+			StreamCodec.composite(
+					AABBSerializer.STREAM_CODEC.apply(ByteBufCodecs.list()),
+					AABBArea::getAabbs,
+					AABBArea::new));
 
 	private final List<AABB> aabbs;
 	private final AABB roughAABB;
@@ -77,6 +100,19 @@ public class AABBArea extends Area {
 
 	public static AABBArea of(Vec3 pos1, Vec3 pos2) {
 		return new AABBArea(new AABB(pos1, pos2));
+	}
+
+	private static DataResult<AABBArea> create(List<AABB> aabbs) {
+		try {
+			return DataResult.success(new AABBArea(aabbs));
+		} catch (IllegalArgumentException e) {
+			return DataResult.error(e::getMessage);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static DataResult<List<AABB>> boxesOfMeta(Area.Type.Meta meta) {
+		return DataResult.success((List<AABB>) meta.bounds());
 	}
 
 	private static boolean isConnected(List<AABB> boxes) {
@@ -338,36 +374,18 @@ public class AABBArea extends Area {
 	public static class Type extends Area.Type<AABBArea> {
 
 		@Override
-		public AABBArea deserialize(CompoundTag data) {
-			if (data.contains("AABBs")) {
-				ListTag list = data.getListOrEmpty("AABBs");
-				List<AABB> aabbs = new ArrayList<>(list.size());
-				for (int i = 0; i < list.size(); i++) {
-					aabbs.add(AABBSerializer.read(list.getListOrEmpty(i)));
-				}
-				return new AABBArea(aabbs);
-			}
-			return new AABBArea(AABBSerializer.read(data.getListOrEmpty("AABB")));
+		public MapCodec<AABBArea> codec() {
+			return MAP_CODEC;
 		}
 
 		@Override
-		public CompoundTag serialize(CompoundTag data, AABBArea area) {
-			if (area.aabbs.size() == 1) {
-				data.put("AABB", AABBSerializer.write(area.aabbs.get(0)));
-			} else {
-				ListTag list = new ListTag();
-				for (AABB aabb : area.aabbs) {
-					list.add(AABBSerializer.write(aabb));
-				}
-				data.put("AABBs", list);
-			}
-			return data;
+		public MapCodec<Area.Type.Meta> metaCodec() {
+			return META_MAP_CODEC;
 		}
 
 		@Override
-		public Meta meta(CompoundTag data) {
-			AABBArea area = deserialize(data);
-			return new Meta(area.bounds, area.getChunksIn(), area.roughAABB);
+		public StreamCodec<RegistryFriendlyByteBuf, AABBArea> streamCodec() {
+			return STREAM_CODEC;
 		}
 
 	}

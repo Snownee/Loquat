@@ -1,10 +1,15 @@
 package snownee.loquat.core;
 
-import java.util.Optional;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
 import org.jetbrains.annotations.Nullable;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -12,8 +17,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.core.BlockPos;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
@@ -80,33 +84,27 @@ public class RestrictInstance {
 		});
 	}
 
-	public Optional<ListTag> serializeNBT(AreaManager manager) {
+	public List<Rule> rulesToSerialize() {
 		if (rules == null || rules.isEmpty()) {
-			return Optional.empty();
+			return List.of();
 		}
-		ListTag listTag = new ListTag();
-		rules.forEach((area, flags) -> {
-			CompoundTag tag = new CompoundTag();
-			tag.store("UUID", net.minecraft.core.UUIDUtil.CODEC, area.getUuid());
-			tag.putInt("Flags", flags);
-			listTag.add(tag);
-		});
-		return Optional.of(listTag);
+		List<Rule> list = new ArrayList<>(rules.size());
+		rules.forEach((area, flags) -> list.add(new Rule(area.getUuid(), flags)));
+		return list;
 	}
 
-	public void deserializeNBT(AreaManager manager, ListTag listTag) {
+	public void applyRules(List<Rule> list, AreaManager manager) {
 		if (rules == null) {
-			rules = new Object2IntOpenHashMap<>(listTag.size());
+			rules = new Object2IntOpenHashMap<>(list.size());
 		} else {
 			rules.clear();
 		}
-		listTag.forEach(rawtag -> {
-			CompoundTag tag = (CompoundTag) rawtag;
-			Area area = manager.get(tag.read("UUID", net.minecraft.core.UUIDUtil.CODEC).orElseThrow());
+		for (Rule rule : list) {
+			Area area = manager.get(rule.uuid());
 			if (area != null) {
-				rules.put(area, tag.getIntOr("Flags", 0));
+				rules.put(area, rule.flags());
 			}
-		});
+		}
 	}
 
 	public Stream<Area> areaStream() {
@@ -161,5 +159,13 @@ public class RestrictInstance {
 		public MutableComponent getNotificationMessage() {
 			return Component.translatable("loquat.restrict.behavior." + name + ".notification");
 		}
+	}
+
+	public record Rule(UUID uuid, int flags) {
+		public static final Codec<Rule> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+				UUIDUtil.CODEC.fieldOf("UUID").forGetter(Rule::uuid),
+				Codec.INT.fieldOf("Flags").orElse(0).forGetter(Rule::flags)
+		).apply(instance, Rule::new));
+		public static final Codec<List<Rule>> LIST_CODEC = CODEC.listOf();
 	}
 }
