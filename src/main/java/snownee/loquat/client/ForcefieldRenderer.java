@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.WeakHashMap;
@@ -11,6 +12,7 @@ import java.util.WeakHashMap;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.jetbrains.annotations.Nullable;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
@@ -40,6 +42,8 @@ public class ForcefieldRenderer {
 	private static final long ANIMATION_CYCLE_MS = 6000L;
 	private static final Map<AABBArea, UnionShell> SHELL_CACHE = new WeakHashMap<>();
 	private static final RenderSystem.AutoStorageIndexBuffer INDICES = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
+	private static final Object UNIFORM_ARGUMENT = new Object();
+	@Nullable
 	private static GpuBuffer vertexBuffer;
 	private static int quadCount;
 	private static List<GeometryKey> lastGeometry = List.of();
@@ -67,10 +71,10 @@ public class ForcefieldRenderer {
 		GpuTextureView colorTexture;
 		GpuTextureView depthTexture;
 		if (weatherTarget != null) {
-			colorTexture = weatherTarget.getColorTextureView();
+			colorTexture = Objects.requireNonNull(weatherTarget.getColorTextureView());
 			depthTexture = weatherTarget.getDepthTextureView();
 		} else {
-			colorTexture = mainTarget.getColorTextureView();
+			colorTexture = Objects.requireNonNull(mainTarget.getColorTextureView());
 			depthTexture = mainTarget.getDepthTextureView();
 		}
 		Map<Integer, List<Range>> byColor = new LinkedHashMap<>();
@@ -105,7 +109,7 @@ public class ForcefieldRenderer {
 			RenderSystem.bindDefaultUniforms(renderPass);
 			renderPass.setIndexBuffer(indexBuffer, INDICES.type());
 			renderPass.bindTexture("Sampler0", texture.getTextureView(), texture.getSampler());
-			renderPass.setVertexBuffer(0, vertexBuffer);
+			renderPass.setVertexBuffer(0, Objects.requireNonNull(vertexBuffer));
 			for (ColorBatch batch : batches) {
 				renderPass.setUniform("DynamicTransforms", batch.transforms());
 				List<RenderPass.Draw<Object>> draws = new ArrayList<>(batch.ranges().size());
@@ -122,7 +126,7 @@ public class ForcefieldRenderer {
 					}
 				}
 				if (!draws.isEmpty()) {
-					renderPass.drawMultipleIndexed(draws, null, null, List.of(), null);
+					renderPass.drawMultipleIndexed(draws, null, null, List.of(), UNIFORM_ARGUMENT);
 				}
 			}
 		}

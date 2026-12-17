@@ -2,6 +2,7 @@ package snownee.loquat.network;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -65,7 +66,7 @@ public record SSyncRestrictionPacket(List<Rule> rules) implements CustomPacketPa
 			context.execute(() -> {
 				var manager = LoquatClient.get().restrictionOf(player);
 				manager.resetForClient();
-				Object2IntMap<Area> rules = manager.getRules();
+				Object2IntMap<Area> rules = Objects.requireNonNull(manager.getRules());
 				for (Rule rule : packet.rules()) {
 					rules.put(rule.area(), rule.flags());
 				}

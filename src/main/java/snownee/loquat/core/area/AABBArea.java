@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -55,6 +57,7 @@ public class AABBArea extends Area {
 	private final List<AABB> aabbs;
 	private final AABB roughAABB;
 	private final Object bounds;
+	@Nullable
 	private volatile VoxelShape voxelShape;
 
 	public AABBArea(AABB aabb) {

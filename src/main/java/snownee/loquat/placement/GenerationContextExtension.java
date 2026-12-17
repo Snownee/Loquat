@@ -13,7 +13,7 @@ import net.minecraft.world.level.levelgen.structure.Structure;
  */
 public final class GenerationContextExtension {
 
-	private static final ThreadLocal<GenerationContextExtension> CURRENT = new ThreadLocal<>();
+	private static final ThreadLocal<@Nullable GenerationContextExtension> CURRENT = new ThreadLocal<>();
 
 	private final Structure.GenerationContext context;
 	private final Identifier structureId;

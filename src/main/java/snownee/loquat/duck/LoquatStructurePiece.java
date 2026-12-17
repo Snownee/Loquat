@@ -8,7 +8,7 @@ import net.minecraft.nbt.CompoundTag;
 
 public interface LoquatStructurePiece {
 
-	ThreadLocal<Pair<LoquatStructurePiece, RegistryAccess>> CURRENT = new ThreadLocal<>();
+	ThreadLocal<@Nullable Pair<LoquatStructurePiece, RegistryAccess>> CURRENT = new ThreadLocal<>();
 
 	@Nullable
 	static LoquatStructurePiece current() {
@@ -18,6 +18,7 @@ public interface LoquatStructurePiece {
 
 	void loquat$setAttachedData(CompoundTag tag);
 
+	@Nullable
 	CompoundTag loquat$getAttachedData();
 
 }

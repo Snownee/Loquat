@@ -1,6 +1,7 @@
 package snownee.loquat.placement.tree;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Stack;
@@ -167,7 +168,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 				// A broken node costs its own branch, not the whole structure.
 				continue;
 			}
-			String jointName = child.getParentEdge();
+			String jointName = Objects.requireNonNull(child.getParentEdge());
 			for (var jigsawBlock : byJointName.get(jointName)) {
 				if (resolvedJigsaws.contains(jigsawBlock)) {
 					// Already used by an earlier child; reusing it would overlap two pieces on one joint.
@@ -316,7 +317,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 
 		private final SetMultimap<String, Identifier> uniqueGroups = HashMultimap.create();
 
-		public boolean hasDuplicateElement(String group, StructurePoolElement element) {
+		public boolean hasDuplicateElement(@Nullable String group, StructurePoolElement element) {
 			if (group == null) {
 				return false;
 			}

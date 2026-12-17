@@ -48,7 +48,7 @@ public class LoquatClient {
 	private static final double AIM_DISTANCE = 128;
 	private static final double BASE_INFLATE = 0.01;
 	private static final float COLOR_TRANSITION_RATE = 10F;
-	private static final float SELECTION_PULSE_DURATION = 0.35F;
+	private static final float SELECTION_PULSE_DURATION = 0.2F;
 	private static final float SELECTION_PULSE_AMPLITUDE = 0.12F;
 	public final Map<UUID, RenderDebugData> normalOutlines = Maps.newConcurrentMap();
 	public final Map<UUID, RenderDebugData> highlightOutlines = Maps.newConcurrentMap();
@@ -61,6 +61,7 @@ public class LoquatClient {
 	private final Map<UUID, OutlineAnimation> outlineAnimations = Maps.newHashMap();
 	private final Set<UUID> dragVisited = Sets.newHashSet();
 	private final List<SelectedForcefield> selectedForcefields = Lists.newArrayList();
+	@Nullable
 	private ResourceKey<Level> lastDimension;
 	private boolean outlineMode;
 	private boolean draggingAim;

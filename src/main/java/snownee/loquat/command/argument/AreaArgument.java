@@ -134,11 +134,13 @@ public class AreaArgument implements ArgumentType<AreaSelector> {
 			this.single = single;
 		}
 
+		@Override
 		public AreaArgument instantiate(CommandBuildContext context) {
 			return new AreaArgument(this.single);
 		}
 
-		public ArgumentTypeInfo<AreaArgument, ?> type() {
+		@Override
+		public Info type() {
 			return info;
 		}
 	}

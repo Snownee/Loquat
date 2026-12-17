@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -58,7 +59,7 @@ public abstract class Area {
 				}
 				return type;
 			},
-			type -> LoquatRegistries.AREA.getKey(type));
+			type -> Objects.requireNonNull(LoquatRegistries.AREA.getKey(type)));
 	private static final StreamCodec<ByteBuf, Optional<UUID>> UUID_STREAM_CODEC = ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC);
 	private static final StreamCodec<ByteBuf, Optional<Integer>> OUTLINE_COLOR_STREAM_CODEC = ByteBufCodecs.optional(ByteBufCodecs.INT);
 	private static final StreamCodec<ByteBuf, List<String>> TAGS_STREAM_CODEC = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list());
@@ -101,7 +102,7 @@ public abstract class Area {
 		public void encode(RegistryFriendlyByteBuf buf, Area area) {
 			TYPE_STREAM_CODEC.encode(buf, area.getType());
 			encodeTyped(area, buf);
-			UUID_STREAM_CODEC.encode(buf, Optional.ofNullable(area.getUuid()));
+			UUID_STREAM_CODEC.encode(buf, Optional.ofNullable(area.getUuidOrNull()));
 			OUTLINE_COLOR_STREAM_CODEC.encode(buf, Optional.ofNullable(area.getOutlineColor()));
 			TAGS_STREAM_CODEC.encode(buf, List.copyOf(area.getTags()));
 			ZONES_STREAM_CODEC.encode(buf, area.getZones());
@@ -113,7 +114,6 @@ public abstract class Area {
 	private final Set<String> tags = new LinkedHashSet<>(4);
 	@Getter
 	private final Map<String, Zone> zones = new HashMap<>(2);
-	@Getter
 	@Setter
 	@Nullable
 	private UUID uuid;
@@ -125,6 +125,15 @@ public abstract class Area {
 	@Setter
 	@Nullable
 	private Integer outlineColor;
+
+	public UUID getUuid() {
+		return Objects.requireNonNull(uuid, "Area UUID cannot be null");
+	}
+
+	@Nullable
+	public UUID getUuidOrNull() {
+		return uuid;
+	}
 
 	@SuppressWarnings({"rawtypes", "unchecked"})
 	private static void encodeTyped(Area area, RegistryFriendlyByteBuf buf) {
@@ -147,7 +156,7 @@ public abstract class Area {
 
 	private static Metadata metadataOf(Area area) {
 		return new Metadata(
-				Optional.ofNullable(area.getUuid()),
+				Optional.ofNullable(area.getUuidOrNull()),
 				Optional.ofNullable(area.getOutlineColor()),
 				area.getTags().isEmpty() ? Optional.empty() : Optional.of(List.copyOf(area.getTags())),
 				area.getZones().isEmpty() ? Optional.empty() : Optional.of(Map.copyOf(area.getZones())),

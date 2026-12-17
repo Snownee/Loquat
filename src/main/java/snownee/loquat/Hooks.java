@@ -38,6 +38,7 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.RestrictInstance;
+import snownee.loquat.core.RestrictInstance.RestrictBehavior;
 import snownee.loquat.core.area.Area;
 import snownee.loquat.duck.LoquatServerPlayer;
 import snownee.loquat.duck.LoquatStructurePiece;
@@ -133,7 +134,7 @@ public interface Hooks {
 			return;
 		}
 		AABB box = entity.getBoundingBox();
-		MutableObject<RestrictInstance.RestrictBehavior> behavior = new MutableObject<>();
+		MutableObject<@Nullable RestrictBehavior> behavior = new MutableObject<>();
 		Set<Area> enclosing = Sets.newHashSet();
 		instance.areaStream().filter(area -> {
 			return instance.isRestricted(area, RestrictInstance.RestrictBehavior.EXIT) && area.contains(box);
@@ -151,8 +152,9 @@ public interface Hooks {
 			area.getVoxelShape().ifPresent(consumer);
 			behavior.setValue(RestrictInstance.RestrictBehavior.ENTER);
 		});
-		if (behavior.getValue() != null) {
-			CommonProxy.notifyRestriction((Player) entity, behavior.getValue());
+		RestrictBehavior behaviorValue = behavior.getValue();
+		if (behaviorValue != null) {
+			CommonProxy.notifyRestriction((Player) entity, behaviorValue);
 		}
 	}
 

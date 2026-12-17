@@ -2,7 +2,6 @@ package snownee.loquat.command;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
@@ -95,7 +94,7 @@ public class ListCommand {
 			component.append(" ");
 
 			List<MutableComponent> lines = Lists.newArrayList();
-			lines.add(Component.literal("UUID: ").append(Objects.requireNonNull(area.getUuid()).toString()));
+			lines.add(Component.literal("UUID: ").append(area.getUuid().toString()));
 			if (!area.getTags().isEmpty()) {
 				String tags = Joiner.on(", ").join(area.getTags());
 				lines.add(Component.translatable("loquat.command.list.more.tags", tags));

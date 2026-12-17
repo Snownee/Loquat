@@ -6,6 +6,8 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.google.common.collect.Maps;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -52,10 +54,10 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener<JsonEl
 	private final Map<Identifier, T> objects = Maps.newHashMap();
 	private final Identifier id;
 	public final SuggestionProvider<CommandSourceStack> suggestionProvider;
-	private final Function<JsonElement, T> parser;
+	private final Function<JsonElement, @Nullable T> parser;
 	public boolean supportsFragment;
 
-	public LoquatDataLoader(Identifier id, String dir, Function<JsonElement, T> parser) {
+	public LoquatDataLoader(Identifier id, String dir, Function<JsonElement, @Nullable T> parser) {
 		super(ExtraCodecs.JSON, FileToIdConverter.json(dir));
 		this.id = id;
 		suggestionProvider = FallbackSuggestionProvider.register(id, this::suggest);
@@ -94,6 +96,7 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener<JsonEl
 		return id;
 	}
 
+	@Nullable
 	public T get(Identifier id) {
 		return objects.get(id);
 	}

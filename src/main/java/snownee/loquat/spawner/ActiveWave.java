@@ -58,7 +58,9 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 	// one pass happens per spawnCooldown (20 ticks), so this is roughly 15 seconds
 	private static final int MAX_STALLED_SPAWN_PASSES = 15;
 	private int stalledSpawnPasses;
+	@Nullable
 	private Consumer<Entity> deathListener;
+	@Nullable
 	private BiConsumer<Entity, Entity> successiveSpawnListener;
 	private boolean isFinished;
 	private int successiveSpawnCooldown;
@@ -113,7 +115,7 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 			}
 			pendingMobs.removeIf(action -> {
 				int offset = world.getRandom().nextInt(players.size());
-				MutableObject<ServerPlayer> target = new MutableObject<>();
+				MutableObject<@Nullable ServerPlayer> target = new MutableObject<>();
 				for (int i = 0; i < players.size(); i++) {
 					ServerPlayer player = players.get((i + offset) % players.size());
 					if (!player.isSpectator() && event.getArea().contains(player.getBoundingBox())) {
@@ -122,12 +124,13 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 					}
 				}
 				Entity entity = action.getMob().createMob(world, event.getArea(), action.getZone(), e -> {
-					if (target.getValue() == null) {
+					ServerPlayer targetPlayer = target.getValue();
+					if (targetPlayer == null) {
 						return;
 					}
-					e.lookAt(EntityAnchorArgument.Anchor.EYES, target.getValue().position());
+					e.lookAt(EntityAnchorArgument.Anchor.EYES, targetPlayer.position());
 					if (e instanceof Monster monster) {
-						monster.setTarget(target.getValue());
+						monster.setTarget(targetPlayer);
 					}
 				});
 				if (entity != null) {

@@ -30,15 +30,17 @@ public class TreeNode {
 	private final List<Identifier> highPriorityProcessors = ObjectArrayList.of();
 	@Getter
 	@Setter
+	@Nullable
 	private String uniqueGroup;
 	@Getter
 	@Setter
 	private int minEdgeDistance;
 	@Getter
 	@Setter
-	private Function<String, TreeNode> fallbackNodeProvider = jointName -> null;
+	private Function<String, @Nullable TreeNode> fallbackNodeProvider = jointName -> null;
 	@Getter
 	@Setter
+	@Nullable
 	private CompoundTag data;
 	@Getter
 	@Setter

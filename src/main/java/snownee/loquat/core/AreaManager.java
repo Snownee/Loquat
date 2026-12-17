@@ -74,6 +74,7 @@ public class AreaManager extends SavedData {
 	@Getter
 	private final RestrictInstance fallbackRestriction = new RestrictInstance();
 	private final Map<String, RestrictInstance> restrictions = Maps.newHashMap();
+	@Nullable
 	private ServerLevel level;
 	private boolean ticking;
 	private long revision;
@@ -237,7 +238,6 @@ public class AreaManager extends SavedData {
 	}
 
 	private boolean addInternal(Area area) {
-		Objects.requireNonNull(area.getUuid(), "Area UUID cannot be null");
 		return addEntry(new Entry(area));
 	}
 
@@ -262,14 +262,11 @@ public class AreaManager extends SavedData {
 	}
 
 	public boolean contains(Area area) {
-		UUID uuid = area.getUuid();
-		if (uuid == null) {
-			return false;
-		}
-		Entry entry = byUuid.get(uuid);
+		Entry entry = byUuid.get(area.getUuid());
 		return entry != null && entry.area == area;
 	}
 
+	@Nullable
 	public Area get(UUID uuid) {
 		Entry entry = byUuid.get(uuid);
 		return entry == null ? null : ensureLoaded(entry);
@@ -286,7 +283,7 @@ public class AreaManager extends SavedData {
 		if (entry.area != null) {
 			return entry.area.getTags().contains(tag);
 		}
-		ListTag tags = entry.rawTag.getListOrEmpty("Tags");
+		ListTag tags = Objects.requireNonNull(entry.rawTag, "Unloaded area is missing raw data").getListOrEmpty("Tags");
 		for (int i = 0; i < tags.size(); i++) {
 			if (tags.getStringOr(i, "").equals(tag)) {
 				return true;
@@ -389,9 +386,7 @@ public class AreaManager extends SavedData {
 		boundsCache.remove(entry.bounds);
 		entry.chunksIn.forEach(chunk -> {
 			Set<Entry> entriesAtChunk = chunkLookup.get(chunk);
-			if (entriesAtChunk != null) {
-				entriesAtChunk.remove(entry);
-			}
+			entriesAtChunk.remove(entry);
 		});
 		spatialIndex.remove(entry);
 		revision++;
@@ -415,6 +410,7 @@ public class AreaManager extends SavedData {
 		if (entry == null) {
 			return null;
 		}
+		ServerLevel level = Objects.requireNonNull(this.level, "AreaManager is not bound to a level");
 		entries.remove(entry);
 		Area area = entry.area;
 		if (area != null) {
@@ -455,12 +451,10 @@ public class AreaManager extends SavedData {
 		boundsCache.remove(entry.bounds);
 		entry.chunksIn.forEach(chunk -> {
 			Set<Entry> entriesAtChunk = chunkLookup.get(chunk);
-			if (entriesAtChunk != null) {
-				entriesAtChunk.remove(entry);
-				//				if (entriesAtChunk.isEmpty()) {
-				//					chunkLookup.remove(chunk);
-				//				}
-			}
+			entriesAtChunk.remove(entry);
+			//				if (entriesAtChunk.isEmpty()) {
+			//					chunkLookup.remove(chunk);
+			//				}
 		});
 		spatialIndex.remove(entry);
 		revision++;
@@ -525,7 +519,7 @@ public class AreaManager extends SavedData {
 			if (entry.area != null) {
 				areaList.add(Area.CODEC.encodeStart(NbtOps.INSTANCE, entry.area).getOrThrow(IllegalStateException::new));
 			} else {
-				areaList.add(entry.rawTag);
+				areaList.add(Objects.requireNonNull(entry.rawTag, "Unloaded area is missing raw data"));
 			}
 		}
 		tag.put("Areas", areaList);
@@ -579,6 +573,7 @@ public class AreaManager extends SavedData {
 	}
 
 	public void tick() {
+		ServerLevel level = Objects.requireNonNull(this.level, "AreaManager is not bound to a level");
 		Queue<Consumer<AreaManager>> pendingWrites = ((AreaManagerContainer) level).loquat$getPendingAreaWrites();
 		Consumer<AreaManager> write;
 		while ((write = pendingWrites.poll()) != null) {
