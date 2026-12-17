@@ -61,7 +61,8 @@ ServerEvents.recipes(event => {
 LoquatEvents.playerEnteredArea(event => {
 	let tags = event.area.tags
 	if (tags.contains("mob_room") && !tags.contains("spawned")) {
-		event.player.runCommandSilent(`loquat spawn ${event.area.uuid} loquat:1`)
+		// KubeJS 8 的 player.runCommandSilent 在 26.1 使用无权限的命令源，需要走服务端命令源
+		event.server.runCommandSilent(`execute in ${event.level.dimension} run loquat spawn ${event.area.uuid} loquat:1`)
 		tags.add("spawned")
 		event.areaManager.setChanged([event.area])
 	}
