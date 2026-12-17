@@ -50,6 +50,7 @@ import snownee.loquat.duck.AreaManagerContainer;
 import snownee.loquat.duck.LoquatServerPlayer;
 import snownee.loquat.mixin.SavedDataStorageAccess;
 import snownee.loquat.network.SOutlinesPacket;
+import snownee.loquat.network.SOutlineModePacket;
 import snownee.loquat.network.SSyncRestrictionPacket;
 
 public class AreaManager extends SavedData {
@@ -614,6 +615,7 @@ public class AreaManager extends SavedData {
 	public void onPlayerAdded(ServerPlayer player) {
 		((LoquatServerPlayer) player).loquat$reset();
 		boolean showOutline = showOutlinePlayers.contains(player.getUUID());
+		SOutlineModePacket.sync(player, showOutline);
 		SOutlinesPacket.outlines(player, Long.MAX_VALUE, true, false, showOutline ? areas() : List.of());
 		SSyncRestrictionPacket.sync(player);
 	}

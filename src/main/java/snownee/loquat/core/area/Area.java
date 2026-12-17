@@ -212,6 +212,11 @@ public abstract class Area {
 
 	public abstract double distanceToSqr(Vec3 vec);
 
+	/**
+	 * Intersects the segment from {@code from} to {@code to} with this area and returns the closest hit point.
+	 */
+	public abstract Optional<Vec3> clip(Vec3 from, Vec3 to);
+
 	public Optional<BlockPos.MutableBlockPos> findSpawnPos(ServerLevel world, String zoneId, Entity entity) {
 		int attempts = 10;
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();

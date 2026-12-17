@@ -3,6 +3,7 @@ package snownee.loquat.command;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 
@@ -64,7 +65,7 @@ public class ListCommand {
 		var source = ctx.getSource();
 		var manager = AreaManager.of(source.getLevel());
 		@Nullable ServerPlayer player = source.getPlayer();
-		List<UUID> selectedAreas = player == null ? List.of() : SelectionManager.of(player).getSelectedAreas();
+		Set<UUID> selectedAreas = player == null ? Set.of() : SelectionManager.of(player).getSelectedAreas();
 		source.sendSystemMessage(Component.translatable("loquat.command.list.total", areas.size())
 				.withStyle(ChatFormatting.YELLOW)
 				.append(Component.translatable("loquat.command.list.refresh")

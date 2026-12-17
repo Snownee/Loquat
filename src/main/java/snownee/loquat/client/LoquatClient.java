@@ -1,17 +1,25 @@
 package snownee.loquat.client;
 
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3fc;
+
 import com.google.common.base.Joiner;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
+import com.google.common.collect.Sets;
 import com.google.common.math.LongMath;
 import net.minecraft.util.Util;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -30,12 +38,14 @@ import snownee.loquat.core.area.AABBArea;
 import snownee.loquat.core.area.Area;
 import snownee.loquat.core.select.PosSelection;
 import snownee.loquat.core.select.SelectionManager;
+import snownee.loquat.network.CSelectAimedAreaPacket;
 import snownee.loquat.util.Color;
 import snownee.loquat.util.RenderUtil;
 
 public class LoquatClient {
 
 	private static final LoquatClient INSTANCE = new LoquatClient();
+	private static final double AIM_DISTANCE = 128;
 	public final Map<UUID, RenderDebugData> normalOutlines = Maps.newConcurrentMap();
 	public final Map<UUID, RenderDebugData> highlightOutlines = Maps.newConcurrentMap();
 	public final Map<Area.Type<?>, BiConsumer<RenderDebugContext, RenderDebugData>> renderers = Maps.newHashMap();
@@ -43,7 +53,15 @@ public class LoquatClient {
 	private final RestrictInstance dummyRemoteRestriction = new RestrictInstance();
 	private long lastNotifyRestrictionTime = Long.MIN_VALUE;
 	private final List<String> recentZoneNames = Lists.newArrayList();
+	private final Map<UUID, AimAnimation> aimAnimations = Maps.newHashMap();
+	private final Set<UUID> dragVisited = Sets.newHashSet();
 	private ResourceKey<Level> lastDimension;
+	private boolean outlineMode;
+	private boolean draggingAim;
+	private boolean dragDeselecting;
+	@Nullable
+	private Area aimedArea;
+	private long lastFrameTime = -1;
 
 	private LoquatClient() {
 		renderers.put(AreaTypes.BOX, (ctx, data) -> {
@@ -56,16 +74,46 @@ public class LoquatClient {
 			int stroke = ARGB.color((int) (alpha * 255), color.getRed(), color.getGreen(), color.getBlue());
 			int fill = ARGB.color((int) (alpha * 0.2F * 255), color.getRed(), color.getGreen(), color.getBlue());
 			var style = GizmoStyle.strokeAndFill(stroke, 1.0F, fill);
-			if (area.getAabbs().size() == 1) {
-				Gizmos.addGizmo(new DoubleSidedCuboidGizmo(area.getAabbs().get(0).inflate(0.01), style));
-			} else {
-				Gizmos.addGizmo(UnionShellGizmo.of(area, style));
-			}
+			emitBox(area, style);
 		});
 	}
 
 	public static LoquatClient get() {
 		return INSTANCE;
+	}
+
+	public boolean isOutlineMode() {
+		return outlineMode;
+	}
+
+	public void setOutlineMode(boolean outlineMode) {
+		this.outlineMode = outlineMode;
+		if (!outlineMode) {
+			aimedArea = null;
+			endAimDrag();
+		}
+	}
+
+	@Nullable
+	public Area getAimedArea() {
+		return aimedArea;
+	}
+
+	public boolean beginAimDrag(LocalPlayer player) {
+		if (draggingAim) {
+			return true;
+		}
+		if (!outlineMode || aimedArea == null) {
+			return false;
+		}
+		draggingAim = true;
+		dragDeselecting = SelectionManager.of(player).isSelected(aimedArea);
+		dragVisited.clear();
+		dragVisited.add(aimedArea.getUuid());
+		CSelectAimedAreaPacket.send(
+				aimedArea.getUuid(),
+				dragDeselecting ? CSelectAimedAreaPacket.Action.DESELECT : CSelectAimedAreaPacket.Action.SELECT);
+		return true;
 	}
 
 	public void suggestAddZone(Consumer<String> builder) {
@@ -85,7 +133,7 @@ public class LoquatClient {
 		if (player == null) {
 			return;
 		}
-		List<UUID> selectedAreas = SelectionManager.of(player).getSelectedAreas();
+		Set<UUID> selectedAreas = SelectionManager.of(player).getSelectedAreas();
 		if (selectedAreas.isEmpty()) {
 			return;
 		}
@@ -115,16 +163,20 @@ public class LoquatClient {
 		if (level == null || player == null) {
 			return;
 		}
-		List<PosSelection> selections = SelectionManager.of(player).getSelections();
+		long time = level.getGameTime();
+		long now = Util.getMillis();
 		if (lastDimension != null && !lastDimension.equals(level.dimension())) {
 			clearDebugAreas();
 		}
 		lastDimension = level.dimension();
+		SelectionManager selectionManager = SelectionManager.of(player);
+		updateAim(player, selectionManager, time, now);
+		updateAimDrag(player);
+		List<PosSelection> selections = selectionManager.getSelections();
 		Map<UUID, RenderDebugData> outlines = highlightOutlines.isEmpty() ? normalOutlines : highlightOutlines;
-		if (outlines.isEmpty() && selections.isEmpty()) {
+		if (outlines.isEmpty() && selections.isEmpty() && aimAnimations.isEmpty()) {
 			return;
 		}
-		long time = level.getGameTime();
 		var context = new RenderDebugContext(time);
 		if (!outlines.isEmpty()) {
 			renderAreas(context, player, outlines);
@@ -132,6 +184,88 @@ public class LoquatClient {
 		if (!selections.isEmpty()) {
 			renderSelections(selections);
 		}
+		if (!aimAnimations.isEmpty()) {
+			renderAimAreas(now);
+		}
+	}
+
+	private void updateAimDrag(LocalPlayer player) {
+		if (!draggingAim) {
+			if (Minecraft.getInstance().options.keyUse.isDown() && outlineMode && aimedArea != null && SelectionManager.isHoldingTool(player)) {
+				beginAimDrag(player);
+			}
+			return;
+		}
+		if (!Minecraft.getInstance().options.keyUse.isDown() || !outlineMode || !SelectionManager.isHoldingTool(player)) {
+			endAimDrag();
+			return;
+		}
+		if (aimedArea != null && dragVisited.add(aimedArea.getUuid())) {
+			CSelectAimedAreaPacket.Action action = dragDeselecting ? CSelectAimedAreaPacket.Action.DESELECT : CSelectAimedAreaPacket.Action.SELECT;
+			CSelectAimedAreaPacket.send(aimedArea.getUuid(), action);
+		}
+	}
+
+	private void endAimDrag() {
+		draggingAim = false;
+		dragDeselecting = false;
+		dragVisited.clear();
+	}
+
+	private void updateAim(LocalPlayer player, SelectionManager selectionManager, long time, long now) {
+		Area target = null;
+		if (outlineMode && SelectionManager.isHoldingTool(player)) {
+			target = findAimedArea(Minecraft.getInstance().gameRenderer.getMainCamera(), time);
+		}
+		aimedArea = target;
+		float dt = lastFrameTime < 0 ? 1F / 60F : Math.max(0F, Math.min(0.1F, (now - lastFrameTime) / 1000F));
+		lastFrameTime = now;
+		if (target != null) {
+			UUID uuid = target.getUuid();
+			AimAnimation anim = aimAnimations.get(uuid);
+			if (anim == null) {
+				anim = new AimAnimation(target);
+				anim.selected = selectionManager.isSelected(target) ? 1F : 0F;
+				aimAnimations.put(uuid, anim);
+			} else {
+				anim.area = target;
+			}
+		}
+		UUID targetId = target == null ? null : target.getUuid();
+		Iterator<Map.Entry<UUID, AimAnimation>> iterator = aimAnimations.entrySet().iterator();
+		while (iterator.hasNext()) {
+			Map.Entry<UUID, AimAnimation> entry = iterator.next();
+			AimAnimation anim = entry.getValue();
+			boolean isTarget = entry.getKey().equals(targetId);
+			anim.alpha = approach(anim.alpha, isTarget ? 1F : 0F, isTarget ? 14F : 9F, dt);
+			anim.selected = approach(anim.selected, selectionManager.isSelected(anim.area) ? 1F : 0F, 12F, dt);
+			if (!isTarget && anim.alpha <= 0.001F) {
+				iterator.remove();
+			}
+		}
+	}
+
+	@Nullable
+	private Area findAimedArea(Camera camera, long time) {
+		Vec3 from = camera.position();
+		Vector3fc forward = camera.forwardVector();
+		Vec3 to = from.add(forward.x() * AIM_DISTANCE, forward.y() * AIM_DISTANCE, forward.z() * AIM_DISTANCE);
+		Area nearest = null;
+		double nearestDist = Double.MAX_VALUE;
+		for (RenderDebugData data : normalOutlines.values()) {
+			if (data.expire != Long.MAX_VALUE || data.area.distanceToSqr(from) > AIM_DISTANCE * AIM_DISTANCE) {
+				continue;
+			}
+			Optional<Vec3> hit = data.area.clip(from, to);
+			if (hit.isPresent()) {
+				double dist = hit.get().distanceToSqr(from);
+				if (dist < nearestDist) {
+					nearest = data.area;
+					nearestDist = dist;
+				}
+			}
+		}
+		return nearest;
 	}
 
 	private void renderAreas(RenderDebugContext context, LocalPlayer player, Map<UUID, RenderDebugData> outlines) {
@@ -180,6 +314,48 @@ public class LoquatClient {
 		}
 	}
 
+	private void renderAimAreas(long now) {
+		float seconds = now / 1000F;
+		for (AimAnimation anim : aimAnimations.values()) {
+			renderAimArea((AABBArea) anim.area, anim, seconds);
+		}
+	}
+
+	private static void renderAimArea(AABBArea area, AimAnimation anim, float seconds) {
+		float env = smooth(anim.alpha);
+		float selected = smooth(anim.selected);
+		float pulse = 0.5F + 0.5F * (float) Math.sin(seconds * (5.0F - 0.6F * selected));
+		int red = Math.round(255 + (96 - 255) * selected);
+		int green = Math.round(188 + (255 - 188) * selected);
+		int blue = Math.round(72 + (176 - 72) * selected);
+		float glowAlpha = env * (0.15F + 0.08F * pulse + 0.07F * selected);
+		int glowColor = ARGB.color((int) (glowAlpha * 255), red, green, blue);
+		emitBox(area, GizmoStyle.stroke(glowColor, 4.5F + 1.5F * pulse + 1.5F * selected));
+		float strokeAlpha = env * (0.86F + 0.10F * pulse + 0.04F * selected);
+		float fillAlpha = env * (0.07F + 0.03F * pulse + selected * (0.10F + 0.03F * pulse));
+		int strokeColor = ARGB.color((int) (Math.min(1F, strokeAlpha) * 255), red, green, blue);
+		int fillColor = ARGB.color((int) (Math.min(1F, fillAlpha) * 255), red, green, blue);
+		float strokeWidth = 1.7F + 0.5F * pulse + 0.8F * selected;
+		emitBox(area, GizmoStyle.strokeAndFill(strokeColor, strokeWidth, fillColor));
+	}
+
+	private static void emitBox(AABBArea area, GizmoStyle style) {
+		if (area.getAabbs().size() == 1) {
+			Gizmos.addGizmo(new DoubleSidedCuboidGizmo(area.getAabbs().get(0).inflate(0.01), style));
+		} else {
+			Gizmos.addGizmo(UnionShellGizmo.of(area, style));
+		}
+	}
+
+	private static float smooth(float t) {
+		return t * t * (3F - 2F * t);
+	}
+
+	private static float approach(float current, float target, float rate, float dt) {
+		float next = current + (target - current) * (1F - (float) Math.exp(-rate * dt));
+		return Math.abs(target - next) < 0.001F ? target : next;
+	}
+
 	private void renderSelections(List<PosSelection> selections) {
 		for (PosSelection selection : selections) {
 			AABB aabb = selection.toAABB().inflate(0.01);
@@ -190,6 +366,10 @@ public class LoquatClient {
 	public void clearDebugAreas() {
 		normalOutlines.clear();
 		highlightOutlines.clear();
+		aimAnimations.clear();
+		endAimDrag();
+		aimedArea = null;
+		lastFrameTime = -1;
 	}
 
 	public RestrictInstance restrictionOf(Player player) {
@@ -219,6 +399,16 @@ public class LoquatClient {
 	}
 
 	public record RenderDebugContext(long time) {
+	}
+
+	private static final class AimAnimation {
+		public Area area;
+		public float alpha;
+		public float selected;
+
+		private AimAnimation(Area area) {
+			this.area = area;
+		}
 	}
 
 }

@@ -323,6 +323,87 @@ public class AABBArea extends Area {
 	}
 
 	@Override
+	public Optional<Vec3> clip(Vec3 from, Vec3 to) {
+		Vec3 delta = to.subtract(from);
+		double closestT = Double.MAX_VALUE;
+		for (AABB aabb : aabbs) {
+			double t = clipBox(aabb, from, delta);
+			if (t >= 0 && t < closestT) {
+				closestT = t;
+			}
+		}
+		if (closestT == Double.MAX_VALUE) {
+			return Optional.empty();
+		}
+		return Optional.of(from.add(delta.scale(closestT)));
+	}
+
+	/**
+	 * Returns the parameter of the ray-box intersection in [0, 1], or -1 if the segment misses the box. When the
+	 * segment starts inside the box, the exit point is returned so an area containing the camera does not always win
+	 * over a closer area the player is actually looking at.
+	 */
+	private static double clipBox(AABB box, Vec3 from, Vec3 delta) {
+		double tMin = 0;
+		double tMax = 1;
+		if (Math.abs(delta.x) < 1.0E-7) {
+			if (from.x < box.minX || from.x > box.maxX) {
+				return -1;
+			}
+		} else {
+			double t1 = (box.minX - from.x) / delta.x;
+			double t2 = (box.maxX - from.x) / delta.x;
+			if (t1 > t2) {
+				double tmp = t1;
+				t1 = t2;
+				t2 = tmp;
+			}
+			tMin = Math.max(tMin, t1);
+			tMax = Math.min(tMax, t2);
+			if (tMin > tMax) {
+				return -1;
+			}
+		}
+		if (Math.abs(delta.y) < 1.0E-7) {
+			if (from.y < box.minY || from.y > box.maxY) {
+				return -1;
+			}
+		} else {
+			double t1 = (box.minY - from.y) / delta.y;
+			double t2 = (box.maxY - from.y) / delta.y;
+			if (t1 > t2) {
+				double tmp = t1;
+				t1 = t2;
+				t2 = tmp;
+			}
+			tMin = Math.max(tMin, t1);
+			tMax = Math.min(tMax, t2);
+			if (tMin > tMax) {
+				return -1;
+			}
+		}
+		if (Math.abs(delta.z) < 1.0E-7) {
+			if (from.z < box.minZ || from.z > box.maxZ) {
+				return -1;
+			}
+		} else {
+			double t1 = (box.minZ - from.z) / delta.z;
+			double t2 = (box.maxZ - from.z) / delta.z;
+			if (t1 > t2) {
+				double tmp = t1;
+				t1 = t2;
+				t2 = tmp;
+			}
+			tMin = Math.max(tMin, t1);
+			tMax = Math.min(tMax, t2);
+			if (tMin > tMax) {
+				return -1;
+			}
+		}
+		return box.contains(from) ? tMax : tMin;
+	}
+
+	@Override
 	public Optional<VoxelShape> getVoxelShape() {
 		VoxelShape shape = voxelShape;
 		if (shape == null) {
