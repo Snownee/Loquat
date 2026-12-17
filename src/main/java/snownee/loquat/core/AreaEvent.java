@@ -9,7 +9,10 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.MapLike;
 import com.mojang.serialization.RecordBuilder;
 
+import org.jetbrains.annotations.Nullable;
+
 import lombok.Getter;
+import lombok.Setter;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.level.ServerLevel;
 import snownee.loquat.LoquatRegistries;
@@ -17,9 +20,18 @@ import snownee.loquat.core.area.Area;
 
 public abstract class AreaEvent {
 
+	public static final int DEFAULT_EXPIRE_TICKS = 5 * 60 * 20;
 	private static final Codec<AreaEvent.Type<?>> TYPE_CODEC = Codec.lazyInitialized(() -> LoquatRegistries.AREA_EVENT.byNameCodec());
 
 	public int ticksExisted;
+	@Getter
+	@Setter
+	private int expireTicks = DEFAULT_EXPIRE_TICKS;
+	@Getter
+	private int ticksWithoutPlayers;
+	@Getter
+	@Nullable
+	private RemoveReason removeReason;
 	@Getter
 	protected boolean isFinished;
 	@Getter
@@ -36,11 +48,40 @@ public abstract class AreaEvent {
 	public void onRemoved() {
 	}
 
+	/**
+	 * Advances the idle timer. Expiration is disabled when {@link #getExpireTicks()} is not positive.
+	 *
+	 * @return whether the event has just become expired and must be removed
+	 */
+	boolean tickExpiration(boolean hasNearbyPlayer) {
+		if (expireTicks <= 0) {
+			ticksWithoutPlayers = 0;
+			return false;
+		}
+		if (hasNearbyPlayer) {
+			ticksWithoutPlayers = 0;
+			return false;
+		}
+		if (ticksWithoutPlayers < expireTicks) {
+			ticksWithoutPlayers++;
+		}
+		return ticksWithoutPlayers >= expireTicks;
+	}
+
+	void markRemoved(RemoveReason reason) {
+		removeReason = reason;
+	}
+
 	public static MapCodec<AreaEvent> mapCodec(AreaManager manager) {
 		return new MapCodec<>() {
 			@Override
 			public <T> Stream<T> keys(DynamicOps<T> ops) {
-				return Stream.of(ops.createString("Type"), ops.createString("Area"), ops.createString("Ticks"));
+				return Stream.of(
+						ops.createString("Type"),
+						ops.createString("Area"),
+						ops.createString("Ticks"),
+						ops.createString("ExpireTicks"),
+						ops.createString("TicksWithoutPlayers"));
 			}
 
 			@Override
@@ -52,9 +93,19 @@ public abstract class AreaEvent {
 							return DataResult.error(() -> "Area not found: " + uuid);
 						}
 						return decodeTyped(type, area, ops, input).flatMap(event -> {
-							return Codec.INT.fieldOf("Ticks").orElse(0).decode(ops, input).map(ticks -> {
-								event.ticksExisted = ticks;
-								return event;
+							return Codec.INT.fieldOf("Ticks").orElse(0).decode(ops, input).flatMap(ticks -> {
+								return Codec.INT.optionalFieldOf("ExpireTicks", DEFAULT_EXPIRE_TICKS)
+										.decode(ops, input)
+										.flatMap(expireTicks -> {
+											return Codec.INT.optionalFieldOf("TicksWithoutPlayers", 0)
+													.decode(ops, input)
+													.map(ticksWithoutPlayers -> {
+														event.ticksExisted = ticks;
+														event.expireTicks = expireTicks;
+														event.ticksWithoutPlayers = ticksWithoutPlayers;
+														return event;
+													});
+										});
 							});
 						});
 					});
@@ -67,6 +118,8 @@ public abstract class AreaEvent {
 				RecordBuilder<T> builder = encodeTyped(type, input, ops, prefix);
 				builder = UUIDUtil.CODEC.fieldOf("Area").encode(input.getArea().getUuid(), ops, builder);
 				builder = Codec.INT.fieldOf("Ticks").encode(input.ticksExisted, ops, builder);
+				builder = Codec.INT.fieldOf("ExpireTicks").encode(input.expireTicks, ops, builder);
+				builder = Codec.INT.fieldOf("TicksWithoutPlayers").encode(input.ticksWithoutPlayers, ops, builder);
 				builder = TYPE_CODEC.fieldOf("Type").encode(type, ops, builder);
 				return builder;
 			}
@@ -93,5 +146,13 @@ public abstract class AreaEvent {
 
 	public static abstract class Type<T extends AreaEvent> {
 		public abstract MapCodec<T> codec(Area area);
+	}
+
+	public enum RemoveReason {
+		FINISHED,
+		EXPIRED,
+		CLEARED,
+		AREA_REMOVED,
+		ERROR
 	}
 }

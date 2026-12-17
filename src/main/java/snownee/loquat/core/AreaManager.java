@@ -45,6 +45,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.phys.AABB;
 import snownee.loquat.Loquat;
+import snownee.loquat.LoquatConfig;
 import snownee.loquat.core.area.Area;
 import snownee.loquat.duck.AreaManagerContainer;
 import snownee.loquat.duck.LoquatServerPlayer;
@@ -52,6 +53,7 @@ import snownee.loquat.mixin.SavedDataStorageAccess;
 import snownee.loquat.network.SOutlinesPacket;
 import snownee.loquat.network.SOutlineModePacket;
 import snownee.loquat.network.SSyncRestrictionPacket;
+import snownee.loquat.util.CommonProxy;
 
 public class AreaManager extends SavedData {
 
@@ -416,14 +418,14 @@ public class AreaManager extends SavedData {
 		if (area != null) {
 			events.removeIf(e -> {
 				if (e.getArea() == area) {
-					e.onRemoved();
+					removeEvent(e, AreaEvent.RemoveReason.AREA_REMOVED);
 					return true;
 				}
 				return false;
 			});
 			pendingEvents.removeIf(e -> {
 				if (e.getArea() == area) {
-					e.onRemoved();
+					removeEvent(e, AreaEvent.RemoveReason.AREA_REMOVED);
 					return true;
 				}
 				return false;
@@ -584,26 +586,69 @@ public class AreaManager extends SavedData {
 			}
 		}
 		ticking = true;
-		events.removeIf(event -> {
-			boolean remove;
-			try {
-				event.tick(level);
-				++event.ticksExisted;
-				remove = event.isFinished();
-			} catch (Exception e) {
-				Loquat.LOGGER.error("Failed to tick area event", e);
-				remove = true;
+		List<AreaEvent> expired = new ArrayList<>();
+		try {
+			events.removeIf(event -> {
+				AreaEvent.RemoveReason reason = null;
+				try {
+					boolean hasNearbyPlayer = event.getExpireTicks() > 0 && hasNearbyPlayer(level, event.getArea());
+					if (event.tickExpiration(hasNearbyPlayer)) {
+						reason = AreaEvent.RemoveReason.EXPIRED;
+					} else {
+						event.tick(level);
+						++event.ticksExisted;
+						if (event.isFinished()) {
+							reason = AreaEvent.RemoveReason.FINISHED;
+						}
+					}
+				} catch (Exception e) {
+					Loquat.LOGGER.error("Failed to tick area event", e);
+					reason = AreaEvent.RemoveReason.ERROR;
+				}
+				if (reason == null) {
+					return false;
+				}
+				removeEvent(event, reason);
+				if (reason == AreaEvent.RemoveReason.EXPIRED) {
+					expired.add(event);
+				}
+				return true;
+			});
+			for (AreaEvent event : expired) {
+				try {
+					CommonProxy.postAreaEventExpired(level, event);
+				} catch (Exception e) {
+					Loquat.LOGGER.error("Failed to notify area event expiration listeners", e);
+				}
 			}
-			if (remove) {
-				event.onRemoved();
-			}
-			return remove;
-		});
-		ticking = false;
+		} finally {
+			ticking = false;
+		}
 		if (!pendingEvents.isEmpty()) {
 			events.addAll(pendingEvents);
 			pendingEvents.clear();
 			setDirty();
+		}
+	}
+
+	private static boolean hasNearbyPlayer(ServerLevel level, Area area) {
+		int range = LoquatConfig.nearbyRange;
+		double rangeSq = (double) range * range;
+		AABB searchBox = area.getRoughAABB().inflate(range);
+		for (ServerPlayer player : level.players()) {
+			if (searchBox.intersects(player.getBoundingBox()) && area.distanceToSqr(player.position()) <= rangeSq) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void removeEvent(AreaEvent event, AreaEvent.RemoveReason reason) {
+		event.markRemoved(reason);
+		try {
+			event.onRemoved();
+		} catch (Exception e) {
+			Loquat.LOGGER.error("Failed to run onRemoved for area event of area {}", event.getArea().getUuid(), e);
 		}
 	}
 
@@ -633,7 +678,7 @@ public class AreaManager extends SavedData {
 		Set<Area> set = Set.copyOf(areas);
 		events.removeIf(event -> {
 			if (set.contains(event.getArea())) {
-				event.onRemoved();
+				removeEvent(event, AreaEvent.RemoveReason.CLEARED);
 				count.increment();
 				return true;
 			}
@@ -641,7 +686,7 @@ public class AreaManager extends SavedData {
 		});
 		pendingEvents.removeIf(event -> {
 			if (set.contains(event.getArea())) {
-				event.onRemoved();
+				removeEvent(event, AreaEvent.RemoveReason.CLEARED);
 				count.increment();
 				return true;
 			}
