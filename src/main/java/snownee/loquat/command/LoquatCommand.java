@@ -26,6 +26,8 @@ public class LoquatCommand {
 			"loquat.command.tooManySelections"));
 	public static final SimpleCommandExceptionType AREA_MUST_BE_BOX = new SimpleCommandExceptionType(Component.translatable(
 			"loquat.command.areaMustBeBox"));
+	public static final SimpleCommandExceptionType INVALID_AREA = new SimpleCommandExceptionType(Component.translatable(
+			"loquat.command.invalidArea"));
 	public static final SuggestionProvider<CommandSourceStack> SUGGEST_ADD_ZONE = SuggestionProviders.register(
 			Loquat.id("add_zone"),
 			(ctx, builder) -> {

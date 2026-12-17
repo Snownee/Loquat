@@ -47,7 +47,7 @@ public class LoquatClient {
 
 	private LoquatClient() {
 		renderers.put(AreaTypes.BOX, (ctx, data) -> {
-			var aabb = ((AABBArea) data.area).getAabb().inflate(0.01);
+			var area = (AABBArea) data.area;
 			var color = data.type.color;
 			float alpha = 1;
 			if (ctx.time() + 10 > data.expire) {
@@ -55,9 +55,12 @@ public class LoquatClient {
 			}
 			int stroke = ARGB.color((int) (alpha * 255), color.getRed(), color.getGreen(), color.getBlue());
 			int fill = ARGB.color((int) (alpha * 0.2F * 255), color.getRed(), color.getGreen(), color.getBlue());
-			Gizmos.addGizmo(new DoubleSidedCuboidGizmo(
-					aabb,
-					GizmoStyle.strokeAndFill(stroke, 1.0F, fill)));
+			var style = GizmoStyle.strokeAndFill(stroke, 1.0F, fill);
+			if (area.getAabbs().size() == 1) {
+				Gizmos.addGizmo(new DoubleSidedCuboidGizmo(area.getAabbs().get(0).inflate(0.01), style));
+			} else {
+				Gizmos.addGizmo(UnionShellGizmo.of(area, style));
+			}
 		});
 	}
 

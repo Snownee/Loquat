@@ -34,6 +34,7 @@
 	"loquat.command.clear.restrictions.success": "%s restrictions cleared",
 	"loquat.command.lycheeNotInstalled": "Lychee is not installed",
 	"loquat.command.areaMustBeBox": "Area must be a box",
+	"loquat.command.invalidArea": "Cannot create area: boxes must touch each other and have a positive volume",
 	"loquat.command.wrongDimension": "Wrong dimension",
 	"loquat.command.entitySelectorNotAllowed": "@e selector is not supported here",
 	"loquat.command.nothingChanged": "Nothing changed",

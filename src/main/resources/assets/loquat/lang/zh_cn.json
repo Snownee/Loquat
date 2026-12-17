@@ -32,6 +32,7 @@
 	"loquat.command.clear.restrictions.success": "%s个限制已清除",
 	"loquat.command.lycheeNotInstalled": "Lychee尚未安装",
 	"loquat.command.areaMustBeBox": "区域必须是盒状范围",
+	"loquat.command.invalidArea": "无法创建区域：盒必须互相接触且体积为正",
 	"loquat.command.wrongDimension": "错误维度",
 	"loquat.command.entitySelectorNotAllowed": "这里不支持@e选择器",
 	"loquat.command.nothingChanged": "没有变更",
