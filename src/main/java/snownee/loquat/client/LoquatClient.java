@@ -55,9 +55,9 @@ public class LoquatClient {
 			}
 			int stroke = ARGB.color((int) (alpha * 255), color.getRed(), color.getGreen(), color.getBlue());
 			int fill = ARGB.color((int) (alpha * 0.2F * 255), color.getRed(), color.getGreen(), color.getBlue());
-			Gizmos.cuboid(
+			Gizmos.addGizmo(new DoubleSidedCuboidGizmo(
 					aabb,
-					GizmoStyle.strokeAndFill(stroke, 1.0F, fill));
+					GizmoStyle.strokeAndFill(stroke, 1.0F, fill)));
 		});
 	}
 
