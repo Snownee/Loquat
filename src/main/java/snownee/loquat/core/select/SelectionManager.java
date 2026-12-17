@@ -13,6 +13,7 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.StructureBlockEntity;
@@ -48,7 +49,7 @@ public class SelectionManager {
 	}
 
 	public static boolean isHoldingTool(Player player) {
-		return LoquatConfig.selectionItem != Items.AIR && player.hasPermissions(2) && player.isCreative() && player.getMainHandItem().is(
+		return LoquatConfig.selectionItem != Items.AIR && player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) && player.isCreative() && player.getMainHandItem().is(
 				LoquatConfig.selectionItem);
 	}
 
@@ -68,7 +69,7 @@ public class SelectionManager {
 						}
 					});
 				}
-				player.displayClientMessage(Component.translatable("loquat.msg.shiftClickStructureBlock"), false);
+				player.sendSystemMessage(Component.translatable("loquat.msg.shiftClickStructureBlock"));
 			} else {
 				if (selections.size() == 1) {
 					AABB aabb = selections.get(0).toAABB();
@@ -122,7 +123,7 @@ public class SelectionManager {
 			LoquatUtil.emptyBlocks(world, () -> BlockPos.betweenClosedStream(aabb));
 			//FIXME 无法清除与AABB同样大小的区域
 			AreaManager.of(world).removeAllInside(aabb);
-			player.displayClientMessage(Component.translatable("loquat.msg.shiftUseStructureBlock"), false);
+			player.sendSystemMessage(Component.translatable("loquat.msg.shiftUseStructureBlock"));
 		} else {
 			reset(player);
 			return true;

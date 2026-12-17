@@ -44,7 +44,7 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 		} else {
 			loquat$lastGoodPos = player.position();
 		}
-		loquat$areaTracker.tick(player, AreaManager.of(player.serverLevel()));
+		loquat$areaTracker.tick(player, AreaManager.of(player.level()));
 	}
 
 	@WrapMethod(method = "teleportTo(DDD)V")
@@ -63,7 +63,7 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 	public RestrictInstance loquat$getRestrictionInstance() {
 		if (loquat$restriction == null) {
 			ServerPlayer player = (ServerPlayer) (Object) this;
-			loquat$restriction = AreaManager.of(player.serverLevel()).getOrCreateRestrictInstance(player.getScoreboardName());
+		loquat$restriction = AreaManager.of(player.level()).getOrCreateRestrictInstance(player.getScoreboardName());
 		}
 		return loquat$restriction;
 	}

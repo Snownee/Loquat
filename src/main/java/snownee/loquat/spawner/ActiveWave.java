@@ -14,9 +14,9 @@ import com.google.common.collect.Sets;
 
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -77,7 +77,7 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 				ILycheeRecipe.DEFAULT_GROUP,
 				wave.contextual,
 				wave.post,
-				net.minecraft.advancements.critereon.MinMaxBounds.Ints.ANY);
+				net.minecraft.advancements.criterion.MinMaxBounds.Ints.ANY);
 	}
 
 	public static boolean canSuccessiveSpawn(LivingEntity entity) {
@@ -92,7 +92,7 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 				return true;
 			}
 		}
-		if (context.get(LycheeContextKey.ACTION).state == ActionContext.State.STOPPED && --proactiveCheckCooldown <= 0) {
+		if (context.get(LycheeContextKey.ACTION).singletonContext().state == ActionContext.State.STOPPED && --proactiveCheckCooldown <= 0) {
 			mobs.removeIf(uuid -> world.getEntity(uuid) == null);
 			checkIfFinished();
 			proactiveCheckCooldown = 60;
@@ -109,10 +109,10 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 		} else {
 			if (pendingMobsNeedShuffle) {
 				pendingMobsNeedShuffle = false;
-				Util.shuffle(pendingMobs, world.random);
+				Util.shuffle(pendingMobs, world.getRandom());
 			}
 			pendingMobs.removeIf(action -> {
-				int offset = world.random.nextInt(players.size());
+				int offset = world.getRandom().nextInt(players.size());
 				MutableObject<ServerPlayer> target = new MutableObject<>();
 				for (int i = 0; i < players.size(); i++) {
 					ServerPlayer player = players.get((i + offset) % players.size());
@@ -230,7 +230,8 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 		if (isFinished) {
 			return;
 		}
-		isFinished = mobs.isEmpty() && pendingMobs.isEmpty() && context.get(LycheeContextKey.ACTION).state == ActionContext.State.STOPPED &&
+		isFinished = mobs.isEmpty() && pendingMobs.isEmpty() &&
+				context.get(LycheeContextKey.ACTION).singletonContext().state == ActionContext.State.STOPPED &&
 				successiveSpawnCooldown <= 0;
 	}
 
@@ -238,7 +239,7 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 		return mobs.size() + pendingMobs.size();
 	}
 
-	public ResourceLocation lychee$getId() {
+	public Identifier lychee$getId() {
 		return Loquat.id("spawner/%s/%s/%d".formatted(event.getSpawnerId().getNamespace(), event.getSpawnerId().getPath(), waveIndex));
 	}
 
@@ -248,13 +249,18 @@ public class ActiveWave implements ILycheeRecipe<LycheeContext> {
 	}
 
 	@Override
-	public RecipeSerializer<?> getSerializer() {
+	public RecipeSerializer<? extends net.minecraft.world.item.crafting.Recipe<LycheeContext>> getSerializer() {
 		throw new UnsupportedOperationException();
 	}
 
 	@Override
-	public RecipeType<?> getType() {
+	public RecipeType<ActiveWave> getType() {
 		return TYPE;
+	}
+
+	@Override
+	public int ingredientCount() {
+		return 0;
 	}
 
 	@Override

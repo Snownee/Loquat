@@ -108,9 +108,9 @@ public abstract class Area {
 		int bestAttemptZ = 0;
 		double bestAttemptScore = Double.NEGATIVE_INFINITY;
 		for (int i = 0; i < attempts; i++) {
-			getRandomPos(world.random, zoneId, pos);
+			getRandomPos(world.getRandom(), zoneId, pos);
 			if (SpawnPlacements.isSpawnPositionOk(entity.getType(), world, pos)) {
-				entity.moveTo(pos, entity.getYRot(), entity.getXRot());
+				entity.snapTo(pos, entity.getYRot(), entity.getXRot());
 				//				AABBArea aabbArea = new AABBArea(entity.getBoundingBox());
 				//				aabbArea.setUuid(UUID.randomUUID());
 				//				if (LoquatConfig.debug) {

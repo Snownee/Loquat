@@ -12,10 +12,10 @@ import snownee.loquat.util.AABBSerializer;
 public record Zone(List<AABB> aabbs) {
 
 	public static Zone deserialize(CompoundTag data) {
-		ListTag list = data.getList("AABBs", Tag.TAG_LIST);
+		ListTag list = data.getListOrEmpty("AABBs");
 		List<AABB> aabbs = new ArrayList<>();
 		for (int i = 0; i < list.size(); i++) {
-			aabbs.add(AABBSerializer.read(list.getList(i)));
+			aabbs.add(AABBSerializer.read(list.getListOrEmpty(i)));
 		}
 		return new Zone(List.copyOf(aabbs));
 	}

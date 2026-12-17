@@ -19,7 +19,7 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.advancements.critereon.MinMaxBounds;
+import net.minecraft.advancements.criterion.MinMaxBounds;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.selector.EntitySelectorParser;
 import net.minecraft.commands.arguments.selector.options.EntitySelectorOptions;
@@ -327,7 +327,7 @@ public class AreaSelectorParser {
 
 	public void thenNBT() throws CommandSyntaxException {
 		boolean invert = shouldInvertValue();
-		CompoundTag nbt = new TagParser(reader).readStruct();
+		CompoundTag nbt = TagParser.parseCompoundAsArgument(reader);
 		addPredicate(area -> NbtUtils.compareNbt(nbt, area.getAttachedData(), true) != invert);
 	}
 

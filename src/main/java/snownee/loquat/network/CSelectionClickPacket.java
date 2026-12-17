@@ -39,7 +39,7 @@ public record CSelectionClickPacket(BlockPos pos) implements CustomPacketPayload
 		@Override
 		public void handle(CSelectionClickPacket packet, PayloadContext context) {
 			ServerPlayer sender = context.serverPlayer();
-			context.execute(() -> SelectionManager.of(sender).leftClickBlock(sender.serverLevel(), packet.pos(), sender));
+			context.execute(() -> SelectionManager.of(sender).leftClickBlock(sender.level(), packet.pos(), sender));
 		}
 	}
 }

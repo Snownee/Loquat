@@ -10,13 +10,13 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.synchronization.SuggestionProviders;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public class FallbackSuggestionProvider implements SuggestionProvider<SharedSuggestionProvider> {
 	private final SuggestionProvider<SharedSuggestionProvider> delegate;
 
 	public static <S extends SharedSuggestionProvider> SuggestionProvider<S> register(
-			ResourceLocation id,
+			Identifier id,
 			SuggestionProvider<SharedSuggestionProvider> delegate) {
 		return SuggestionProviders.register(id, new FallbackSuggestionProvider(delegate));
 	}

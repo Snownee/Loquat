@@ -1,5 +1,5 @@
 modLoader = "javafml"
-loaderVersion = "*"
+loaderVersion = "[1,)"
 license = "ARR"
 
 [[mods]]
@@ -10,28 +10,45 @@ authors = "Snownee"
 credits = "SettingDust, zomb_676"
 displayURL = "https://www.curseforge.com/minecraft/mc-mods/loquat-forge"
 description = "Area management tool"
-logoFile = "assets/loquat/logo.png"
+iconFile = "assets/loquat/logo.png"
 
 [[mixins]]
 config = "loquat.mixins.json"
 
 [[dependencies.loquat]]
+modId = "neoforge"
+type = "required"
+versionRange = "[26.1.2.71,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.loquat]]
 modId = "minecraft"
-versionRange = "[1.21,1.21.2)"
+type = "required"
+versionRange = "[26.1.2,26.2)"
+ordering = "NONE"
+side = "BOTH"
 
 [[dependencies.loquat]]
 modId = "kiwi"
-versionRange = "[15.8.9, )"
+type = "required"
+versionRange = "[26.0.22,)"
+ordering = "NONE"
+side = "BOTH"
 
 [[dependencies.loquat]]
 modId = "lychee"
-versionRange = "[6.7, )"
 type = "optional"
+versionRange = "[26.1.0,)"
+ordering = "NONE"
+side = "BOTH"
 
 [[dependencies.loquat]]
 modId = "kubejs"
-versionRange = "[2101.7.2, )"
 type = "optional"
+versionRange = "[26.1.2-8.0.9,)"
+ordering = "NONE"
+side = "BOTH"
 
 [modproperties.loquat]
 catalogueItemIcon = "minecraft:jigsaw" #Support for Catalogue mod

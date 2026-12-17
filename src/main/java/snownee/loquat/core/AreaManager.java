@@ -9,6 +9,9 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -19,23 +22,27 @@ import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
+import com.mojang.serialization.Codec;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.phys.AABB;
 import snownee.loquat.Loquat;
 import snownee.loquat.LoquatRegistries;
@@ -43,10 +50,14 @@ import snownee.loquat.core.area.Area;
 import snownee.loquat.core.area.Zone;
 import snownee.loquat.duck.AreaManagerContainer;
 import snownee.loquat.duck.LoquatServerPlayer;
+import snownee.loquat.mixin.SavedDataStorageAccess;
 import snownee.loquat.network.SOutlinesPacket;
 import snownee.loquat.network.SSyncRestrictionPacket;
 
 public class AreaManager extends SavedData {
+
+	private static final Codec<AreaManager> CODEC = CompoundTag.CODEC.xmap(AreaManager::load, manager -> manager.save(new CompoundTag()));
+	public static final SavedDataType<AreaManager> TYPE = new SavedDataType<AreaManager>(Loquat.id("manager"), AreaManager::new, CODEC);
 
 	private final List<Entry> entries = ObjectArrayList.of();
 	private final Map<UUID, Entry> byUuid = Maps.newHashMap();
@@ -74,13 +85,36 @@ public class AreaManager extends SavedData {
 		AreaManagerContainer container = (AreaManagerContainer) level;
 		AreaManager manager = container.loquat$getAreaManager();
 		if (manager == null) {
-			manager = level.getDataStorage().computeIfAbsent(
-					new SavedData.Factory<>(AreaManager::new, (tag, registries) -> load(tag), null),
-					Loquat.ID);
-			manager.level = level;
+			manager = level.getDataStorage().computeIfAbsent(TYPE);
+			if (manager.entries.isEmpty()) {
+				AreaManager legacy = loadLegacy(level);
+				if (legacy != null) {
+					level.getDataStorage().set(TYPE, legacy);
+					manager = legacy;
+				}
+			}
 			container.loquat$setAreaManager(manager);
 		}
+		manager.level = level;
 		return manager;
+	}
+
+	@Nullable
+	private static AreaManager loadLegacy(ServerLevel level) {
+		Path legacyPath = ((SavedDataStorageAccess) level.getDataStorage()).loquat$getDataFolder().resolve("loquat.dat");
+		if (!Files.isRegularFile(legacyPath)) {
+			return null;
+		}
+		try {
+			CompoundTag tag = NbtIo.readCompressed(legacyPath, NbtAccounter.unlimitedHeap());
+			AreaManager manager = load(tag);
+			Files.move(legacyPath, legacyPath.resolveSibling("loquat.dat.migrated"), StandardCopyOption.REPLACE_EXISTING);
+			Loquat.LOGGER.info("Migrated legacy area data from {}", legacyPath);
+			return manager;
+		} catch (Exception e) {
+			Loquat.LOGGER.error("Failed to migrate legacy area data from {}", legacyPath, e);
+			return null;
+		}
 	}
 
 	/**
@@ -98,16 +132,16 @@ public class AreaManager extends SavedData {
 
 	public static AreaManager load(CompoundTag tag) {
 		AreaManager manager = new AreaManager();
-		ListTag areaList = tag.getList("Areas", Tag.TAG_COMPOUND);
+		ListTag areaList = tag.getListOrEmpty("Areas");
 		for (int i = 0; i < areaList.size(); i++) {
 			try {
-				CompoundTag data = areaList.getCompound(i);
+				CompoundTag data = areaList.getCompoundOrEmpty(i);
 				Area.Type<?> type = getAreaType(data);
 				if (!data.contains("UUID")) {
 					Loquat.LOGGER.error("Skipping area #{}: missing UUID", i);
 					continue;
 				}
-				UUID uuid = data.getUUID("UUID");
+				UUID uuid = data.read("UUID", UUIDUtil.CODEC).orElseThrow();
 				Area.Type.Meta meta = type.meta(data);
 				manager.addEntry(new Entry(uuid, meta.bounds(), meta.chunksIn(), meta.roughAABB(), data));
 			} catch (AreaLoadException e) {
@@ -116,7 +150,7 @@ public class AreaManager extends SavedData {
 				Loquat.LOGGER.error("Skipping area #{}: failed to load", i, e);
 			}
 		}
-		for (Tag t : tag.getList("Events", Tag.TAG_COMPOUND)) {
+		for (Tag t : tag.getListOrEmpty("Events")) {
 			try {
 				AreaEvent event = AreaEvent.deserialize(manager, (CompoundTag) t);
 				if (event != null) {
@@ -126,17 +160,17 @@ public class AreaManager extends SavedData {
 				Loquat.LOGGER.error("Failed to load area event", e);
 			}
 		}
-		if (tag.contains("Restrictions", Tag.TAG_COMPOUND)) {
-			CompoundTag restrictions = tag.getCompound("Restrictions");
+		if (tag.contains("Restrictions")) {
+			CompoundTag restrictions = tag.getCompoundOrEmpty("Restrictions");
 			if (restrictions.contains("*")) {
-				manager.fallbackRestriction.deserializeNBT(manager, restrictions.getList("*", Tag.TAG_COMPOUND));
+				manager.fallbackRestriction.deserializeNBT(manager, restrictions.getListOrEmpty("*"));
 			}
-			for (String key : restrictions.getAllKeys()) {
+			for (String key : restrictions.keySet()) {
 				if (key.equals("*")) {
 					continue;
 				}
 				RestrictInstance restrictInstance = manager.getOrCreateRestrictInstance(key);
-				restrictInstance.deserializeNBT(manager, restrictions.getList(key, Tag.TAG_COMPOUND));
+				restrictInstance.deserializeNBT(manager, restrictions.getListOrEmpty(key));
 				manager.restrictions.put(key, restrictInstance);
 			}
 		}
@@ -162,7 +196,7 @@ public class AreaManager extends SavedData {
 		CompoundTag data = new CompoundTag();
 		if (!skipMetadata) {
 			if (area.getUuid() != null) {
-				data.putUUID("UUID", area.getUuid());
+				data.store("UUID", UUIDUtil.CODEC, area.getUuid());
 			}
 			if (!area.getTags().isEmpty()) {
 				data.put("Tags", area.getTags().stream().map(StringTag::valueOf).collect(ListTag::new, ListTag::add, ListTag::add));
@@ -193,7 +227,7 @@ public class AreaManager extends SavedData {
 	public static void loadAreas(ListTag tag, BiConsumer<Area, CompoundTag> consumer) {
 		for (int i = 0; i < tag.size(); i++) {
 			try {
-				CompoundTag data = tag.getCompound(i);
+				CompoundTag data = tag.getCompoundOrEmpty(i);
 				Area area = loadArea(data);
 				consumer.accept(area, data);
 			} catch (AreaLoadException e) {
@@ -205,13 +239,14 @@ public class AreaManager extends SavedData {
 	}
 
 	private static Area.Type<?> getAreaType(CompoundTag data) {
-		if (!data.contains("Type", Tag.TAG_STRING)) {
+		if (!(data.get("Type") instanceof StringTag)) {
 			throw new AreaLoadException("missing Type");
 		}
-		ResourceLocation typeId = ResourceLocation.tryParse(data.getString("Type"));
-		Area.Type<?> type = typeId == null ? null : LoquatRegistries.AREA.get(typeId);
+		String typeString = data.getStringOr("Type", "");
+		Identifier typeId = Identifier.tryParse(typeString);
+		Area.Type<?> type = typeId == null ? null : LoquatRegistries.AREA.getValue(typeId);
 		if (type == null) {
-			throw new AreaLoadException("unknown Type " + data.getString("Type"));
+			throw new AreaLoadException("unknown Type " + typeString);
 		}
 		return type;
 	}
@@ -219,22 +254,22 @@ public class AreaManager extends SavedData {
 	private static Area loadArea(CompoundTag data) {
 		Area area = getAreaType(data).deserialize(data);
 		if (data.contains("UUID")) {
-			area.setUuid(data.getUUID("UUID"));
+			area.setUuid(data.read("UUID", UUIDUtil.CODEC).orElseThrow());
 		}
 		if (data.contains("Tags")) {
-			ListTag tags = data.getList("Tags", Tag.TAG_STRING);
+			ListTag tags = data.getListOrEmpty("Tags");
 			for (int j = 0; j < tags.size(); j++) {
-				area.getTags().add(tags.getString(j));
+				area.getTags().add(tags.getStringOr(j, ""));
 			}
 		}
 		if (data.contains("Zones")) {
-			CompoundTag zones = data.getCompound("Zones");
-			for (String name : zones.getAllKeys()) {
-				area.getZones().put(name, Zone.deserialize(zones.getCompound(name)));
+			CompoundTag zones = data.getCompoundOrEmpty("Zones");
+			for (String name : zones.keySet()) {
+				area.getZones().put(name, Zone.deserialize(zones.getCompoundOrEmpty(name)));
 			}
 		}
 		if (data.contains("Data")) {
-			area.setAttachedData(data.getCompound("Data"));
+			area.setAttachedData(data.getCompoundOrEmpty("Data"));
 		}
 		return area;
 	}
@@ -312,9 +347,9 @@ public class AreaManager extends SavedData {
 		if (entry.area != null) {
 			return entry.area.getTags().contains(tag);
 		}
-		ListTag tags = entry.rawTag.getList("Tags", Tag.TAG_STRING);
+		ListTag tags = entry.rawTag.getListOrEmpty("Tags");
 		for (int i = 0; i < tags.size(); i++) {
-			if (tags.getString(i).equals(tag)) {
+			if (tags.getStringOr(i, "").equals(tag)) {
 				return true;
 			}
 		}
@@ -368,7 +403,7 @@ public class AreaManager extends SavedData {
 	}
 
 	public Stream<Area> byPosition(BlockPos pos) {
-		return byChunk(ChunkPos.asLong(pos)).filter(area -> area.contains(pos));
+		return byChunk(ChunkPos.pack(pos)).filter(area -> area.contains(pos));
 	}
 
 	/**
@@ -512,7 +547,7 @@ public class AreaManager extends SavedData {
 		int maxZ = SectionPos.blockToSectionCoord(aabb.maxZ);
 		for (int x = minX; x <= maxX; x++) {
 			for (int z = minZ; z <= maxZ; z++) {
-				candidates.addAll(chunkLookup.getOrDefault(ChunkPos.asLong(x, z), Set.of()));
+				candidates.addAll(chunkLookup.getOrDefault(ChunkPos.pack(x, z), Set.of()));
 			}
 		}
 		List<Area> toRemove = new ArrayList<>();
@@ -545,8 +580,7 @@ public class AreaManager extends SavedData {
 		showOutline(Long.MAX_VALUE, areas);
 	}
 
-	@Override
-	public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+	public CompoundTag save(CompoundTag tag) {
 		ListTag areaList = new ListTag();
 		for (Entry entry : entries) {
 			if (entry.area != null) {

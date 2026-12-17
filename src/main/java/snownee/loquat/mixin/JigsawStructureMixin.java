@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 import snownee.loquat.placement.GenerationContextExtension;
@@ -20,7 +20,7 @@ public class JigsawStructureMixin {
 	private void loquat$findGenerationPoint(
 			Structure.GenerationContext context,
 			CallbackInfoReturnable<Optional<Structure.GenerationStub>> cir) {
-		ResourceLocation key = context.registryAccess().registryOrThrow(Registries.STRUCTURE).getKey((JigsawStructure) (Object) this);
+		Identifier key = context.registryAccess().lookupOrThrow(Registries.STRUCTURE).getKey((JigsawStructure) (Object) this);
 		GenerationContextExtension.set(context, key);
 	}
 

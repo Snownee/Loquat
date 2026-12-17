@@ -17,13 +17,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import snownee.loquat.core.area.Area;
@@ -74,7 +74,7 @@ public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @
 			for (var entry : attrs.entrySet()) {
 				Holder<Attribute> attr = SIMPLE_ATTRIBUTES.computeIfAbsent(
 						entry.getKey(),
-						s -> BuiltInRegistries.ATTRIBUTE.getHolder(ResourceLocation.parse(s)).orElse(null));
+						s -> BuiltInRegistries.ATTRIBUTE.get(Identifier.parse(s)).orElse(null));
 				Preconditions.checkNotNull(attr, "Invalid attribute: " + entry.getKey());
 				attributes.put(entry.getKey(), entry.getValue());
 			}
@@ -91,11 +91,11 @@ public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @
 	@Nullable
 	public Entity createMob(ServerLevel world, Area area, String zoneId, Consumer<Entity> consumer) {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		area.getRandomPos(world.random, zoneId, pos);
-		Entity entity = EntityType.loadEntityRecursive(nbt.copy(), world, e -> {
-			e.moveTo(pos, e.getYRot(), e.getXRot());
+		area.getRandomPos(world.getRandom(), zoneId, pos);
+		Entity entity = EntityType.loadEntityRecursive(nbt.copy(), world, EntitySpawnReason.MOB_SUMMONED, e -> {
+			e.snapTo(pos, e.getYRot(), e.getXRot());
 			if (randomize && e instanceof Mob mob) {
-				mob.finalizeSpawn(world, world.getCurrentDifficultyAt(pos), MobSpawnType.TRIGGERED, null);
+				mob.finalizeSpawn(world, world.getCurrentDifficultyAt(pos), EntitySpawnReason.TRIGGERED, null);
 			}
 			return e;
 		});
@@ -118,10 +118,10 @@ public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @
 				}
 			}
 		}
-		entity.moveTo(pos, entity.getYRot(), entity.getXRot());
+		entity.snapTo(pos, entity.getYRot(), entity.getXRot());
 		consumer.accept(entity);
 		entity.getIndirectPassengers().forEach(e -> {
-			e.moveTo(pos, e.getYRot(), e.getXRot());
+			e.snapTo(pos, e.getYRot(), e.getXRot());
 			consumer.accept(e);
 		});
 		world.addFreshEntityWithPassengers(entity);

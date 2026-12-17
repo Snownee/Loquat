@@ -7,10 +7,9 @@ import org.jetbrains.annotations.Nullable;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import snownee.loquat.core.AreaManager;
-import snownee.kiwi.util.codec.KCodecs;
 import snownee.loquat.core.area.Area;
 import snownee.lychee.util.action.PostAction;
 import snownee.lychee.util.contextual.ContextualHolder;
@@ -18,21 +17,21 @@ import snownee.lychee.util.contextual.ContextualHolder;
 public class Spawner {
 	public static final Codec<Spawner> CODEC = RecordCodecBuilder.create(instance -> instance.group(
 			Wave.CODEC.listOf().fieldOf("waves").forGetter($ -> List.of($.waves)),
-			ResourceLocation.CODEC.optionalFieldOf("difficulty", Difficulty.DEFAULT_ID).forGetter($ -> $.difficulty)
+			Identifier.CODEC.optionalFieldOf("difficulty", Difficulty.DEFAULT_ID).forGetter($ -> $.difficulty)
 	).apply(instance, Spawner::new));
 
 	public Wave[] waves;
-	public ResourceLocation difficulty = Difficulty.DEFAULT_ID;
+	public Identifier difficulty = Difficulty.DEFAULT_ID;
 
 	public Spawner() {
 	}
 
-	public Spawner(List<Wave> waves, ResourceLocation difficulty) {
+	public Spawner(List<Wave> waves, Identifier difficulty) {
 		this.waves = waves.toArray(new Wave[0]);
 		this.difficulty = difficulty;
 	}
 
-	public static void spawn(ResourceLocation spawnerId, @Nullable ResourceLocation difficultyId, ServerLevel world, Area area) {
+	public static void spawn(Identifier spawnerId, @Nullable Identifier difficultyId, ServerLevel world, Area area) {
 		Spawner spawner = LycheeCompat.SPAWNERS.get(spawnerId);
 		if (difficultyId == null) {
 			difficultyId = spawner.difficulty;
@@ -46,7 +45,7 @@ public class Spawner {
 				Codec.FLOAT.optionalFieldOf("wait", 0F).forGetter($ -> $.wait),
 				Codec.INT.optionalFieldOf("timeout", 0).forGetter($ -> $.timeout),
 				ContextualHolder.CODEC.optionalFieldOf("contextual", ContextualHolder.EMPTY).forGetter($ -> $.contextual),
-				KCodecs.compactList(PostAction.CODEC).optionalFieldOf("post", List.of()).forGetter($ -> $.post)
+				PostAction.LIST_CODEC.optionalFieldOf("post", List.of()).forGetter($ -> $.post)
 		).apply(instance, Wave::new));
 
 		public float wait;

@@ -8,9 +8,9 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import snownee.loquat.command.argument.AreaArgument;
 import snownee.loquat.spawner.LycheeCompat;
 import snownee.loquat.spawner.Spawner;
@@ -20,12 +20,12 @@ public class SpawnCommand {
 	public static LiteralArgumentBuilder<CommandSourceStack> register() {
 		return Commands.literal("spawn")
 				.then(Commands.argument("area", AreaArgument.area())
-						.then(Commands.argument("spawner", ResourceLocationArgument.id())
+						.then(Commands.argument("spawner", IdentifierArgument.id())
 								.suggests(LycheeCompat.SPAWNERS.suggestionProvider)
 								.executes(ctx -> spawn(ctx, null))
-								.then(Commands.argument("difficulty", ResourceLocationArgument.id())
+								.then(Commands.argument("difficulty", IdentifierArgument.id())
 										.suggests(LycheeCompat.DIFFICULTIES.suggestionProvider)
-										.executes(ctx -> spawn(ctx, ResourceLocationArgument.getId(ctx, "difficulty")))
+										.executes(ctx -> spawn(ctx, IdentifierArgument.getId(ctx, "difficulty")))
 								)
 						)
 				);
@@ -33,8 +33,8 @@ public class SpawnCommand {
 
 	private static int spawn(
 			CommandContext<CommandSourceStack> ctx,
-			@Nullable ResourceLocation difficultyId) throws CommandSyntaxException {
-		ResourceLocation spawnerId = ResourceLocationArgument.getId(ctx, "spawner");
+			@Nullable Identifier difficultyId) throws CommandSyntaxException {
+		Identifier spawnerId = IdentifierArgument.getId(ctx, "spawner");
 		var source = ctx.getSource();
 		var spawner = LycheeCompat.SPAWNERS.get(spawnerId);
 		if (spawner == null) {

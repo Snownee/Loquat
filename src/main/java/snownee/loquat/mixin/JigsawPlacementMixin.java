@@ -13,7 +13,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
@@ -42,7 +42,7 @@ import snownee.loquat.placement.LoquatPlacer;
 public class JigsawPlacementMixin {
 
 	@WrapOperation(
-			method = "addPieces(Lnet/minecraft/world/level/levelgen/structure/Structure$GenerationContext;Lnet/minecraft/core/Holder;Ljava/util/Optional;ILnet/minecraft/core/BlockPos;ZLjava/util/Optional;ILnet/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup;Lnet/minecraft/world/level/levelgen/structure/pools/DimensionPadding;Lnet/minecraft/world/level/levelgen/structure/templatesystem/LiquidSettings;)Ljava/util/Optional;",
+			method = "addPieces(Lnet/minecraft/world/level/levelgen/structure/Structure$GenerationContext;Lnet/minecraft/core/Holder;Ljava/util/Optional;ILnet/minecraft/core/BlockPos;ZLjava/util/Optional;Lnet/minecraft/world/level/levelgen/structure/structures/JigsawStructure$MaxDistance;Lnet/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup;Lnet/minecraft/world/level/levelgen/structure/pools/DimensionPadding;Lnet/minecraft/world/level/levelgen/structure/templatesystem/LiquidSettings;)Ljava/util/Optional;",
 			at = @At(
 					value = "NEW",
 					target = "(Lnet/minecraft/core/BlockPos;Ljava/util/function/Consumer;)Lnet/minecraft/world/level/levelgen/structure/Structure$GenerationStub;"))
@@ -52,19 +52,19 @@ public class JigsawPlacementMixin {
 			Operation<Structure.GenerationStub> original,
 			Structure.GenerationContext context,
 			Holder<StructureTemplatePool> startPool,
-			Optional<ResourceLocation> startJigsawName,
+			Optional<Identifier> startJigsawName,
 			int size,
 			BlockPos pos,
 			boolean useExpansionHack,
 			Optional<Heightmap.Types> projectStartToHeightmap,
-			int maxDistanceFromCenter,
+			net.minecraft.world.level.levelgen.structure.structures.JigsawStructure.MaxDistance maxDistanceFromCenter,
 			PoolAliasLookup poolAliasLookup,
 			DimensionPadding dimensionPadding,
 			LiquidSettings liquidSettings,
 			@Local(type = Registry.class) Registry<StructureTemplatePool> poolRegistry,
 			@Local(type = PoolElementStructurePiece.class) PoolElementStructurePiece defaultStartPiece,
 			@Local(type = BoundingBox.class) BoundingBox boundingBox) {
-		ResourceLocation structureId = GenerationContextExtension.take(context);
+		Identifier structureId = GenerationContextExtension.take(context);
 		LoquatPlacer placer = structureId == null ? null : LoquatPlacements.getPlacerFor(structureId);
 		if (placer == null) {
 			return original.call(defaultStartPos, vanillaBuilder);
@@ -72,21 +72,21 @@ public class JigsawPlacementMixin {
 		// Mirrors the free space the vanilla stub computes: everything within the structure's max distance, minus the
 		// start piece's own box.
 		AABB aabb = new AABB(
-				defaultStartPos.getX() - maxDistanceFromCenter,
-				Math.max(defaultStartPos.getY() - maxDistanceFromCenter,
-						context.heightAccessor().getMinBuildHeight() + dimensionPadding.bottom()),
-				defaultStartPos.getZ() - maxDistanceFromCenter,
-				defaultStartPos.getX() + maxDistanceFromCenter + 1,
-				Math.min(defaultStartPos.getY() + maxDistanceFromCenter + 1,
-						context.heightAccessor().getMaxBuildHeight() - dimensionPadding.top()),
-				defaultStartPos.getZ() + maxDistanceFromCenter + 1);
+				defaultStartPos.getX() - maxDistanceFromCenter.horizontal(),
+				Math.max(defaultStartPos.getY() - maxDistanceFromCenter.vertical(),
+						context.heightAccessor().getMinY() + dimensionPadding.bottom()),
+				defaultStartPos.getZ() - maxDistanceFromCenter.horizontal(),
+				defaultStartPos.getX() + maxDistanceFromCenter.horizontal() + 1,
+				Math.min(defaultStartPos.getY() + maxDistanceFromCenter.vertical() + 1,
+						context.heightAccessor().getMaxY() + 1 - dimensionPadding.top()),
+				defaultStartPos.getZ() + maxDistanceFromCenter.horizontal() + 1);
 		VoxelShape defaultValidSpace = Shapes.join(Shapes.create(aabb), Shapes.create(AABB.of(boundingBox)), BooleanOp.ONLY_FIRST);
 		return placer.place(
 				structureId,
 				context,
 				defaultStartPos,
 				defaultValidSpace,
-				maxDistanceFromCenter,
+				maxDistanceFromCenter.horizontal(),
 				poolRegistry,
 				defaultStartPiece,
 				liquidSettings);

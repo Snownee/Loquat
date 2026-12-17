@@ -21,7 +21,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -98,12 +98,12 @@ public interface Hooks {
 			}
 			if (attachedData != null) {
 				if (attachedData.contains("Tags")) {
-					for (Tag tag : attachedData.getList("Tags", Tag.TAG_STRING)) {
-						area.getTags().add(tag.getAsString());
+					for (Tag tag : attachedData.getListOrEmpty("Tags")) {
+						area.getTags().add(tag.asString().orElseThrow());
 					}
 				}
 				if (attachedData.contains("Data")) {
-					area.getOrCreateAttachedData().merge(attachedData.getCompound("Data"));
+					area.getOrCreateAttachedData().merge(attachedData.getCompoundOrEmpty("Data"));
 				}
 			}
 			added.add(area);
@@ -178,11 +178,11 @@ public interface Hooks {
 		if (!data.contains(key)) {
 			return;
 		}
-		ListTag list = data.getList(key, Tag.TAG_STRING);
-		for (int i = 0; i < list.size(); i++) {
-			String s = list.getString(i);
-			ResourceLocation id = ResourceLocation.tryParse(s);
-			StructureProcessorList processorList = id == null ? null : registryAccess.registryOrThrow(Registries.PROCESSOR_LIST).get(id);
+					ListTag list = data.getListOrEmpty(key);
+					for (int i = 0; i < list.size(); i++) {
+						String s = list.getStringOr(i, "");
+			Identifier id = Identifier.tryParse(s);
+			StructureProcessorList processorList = id == null ? null : registryAccess.lookupOrThrow(Registries.PROCESSOR_LIST).getValue(id);
 			if (processorList == null) {
 				// A typo in a script tree must not abort chunk generation.
 				Loquat.LOGGER.warn("Unknown processor list {} in piece data {}, skipping", s, key);

@@ -8,10 +8,12 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import lombok.Getter;
+import snownee.lychee.context.ActionContext;
 import snownee.lychee.util.action.PostAction;
 import snownee.lychee.util.action.PostActionCommonProperties;
 import snownee.lychee.util.action.PostActionType;
 import snownee.lychee.util.context.LycheeContext;
+import snownee.lychee.util.context.LycheeContextKey;
 import snownee.lychee.util.recipe.ILycheeRecipe;
 
 public class SpawnMobAction implements PostAction {
@@ -33,7 +35,8 @@ public class SpawnMobAction implements PostAction {
 	}
 
 	@Override
-	public void apply(@Nullable ILycheeRecipe<?> recipe, LycheeContext ctx, int times) {
+	public void apply(LycheeContext ctx, ActionContext actionContext, int times) {
+		ILycheeRecipe<?> recipe = ctx.get(LycheeContextKey.RECIPE);
 		Preconditions.checkArgument(recipe instanceof ActiveWave);
 		ActiveWave wave = (ActiveWave) recipe;
 		int count = (int) (this.count * wave.getMobAmountMultiplier());

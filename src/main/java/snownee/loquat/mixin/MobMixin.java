@@ -23,46 +23,46 @@ public class MobMixin implements LoquatMob {
 	@Unique
 	private AreaEvent loquat$restriction;
 	@Shadow
-	private BlockPos restrictCenter;
+	private BlockPos homePosition;
 	@Shadow
-	private float restrictRadius;
+	private int homeRadius;
 
 	@Override
 	public void loquat$setRestriction(AreaEvent event) {
 		loquat$restriction = event;
 	}
 
-	@ModifyReturnValue(method = "isWithinRestriction(Lnet/minecraft/core/BlockPos;)Z", at = @At("RETURN"))
-	private boolean loquat$isWithinRestriction(boolean original, BlockPos pos) {
+	@ModifyReturnValue(method = "isWithinHome(Lnet/minecraft/core/BlockPos;)Z", at = @At("RETURN"))
+	private boolean loquat$isWithinHome(boolean original, BlockPos pos) {
 		return loquat$restriction != null ? loquat$restriction.getArea().contains(pos) : original;
 	}
 
-	@ModifyReturnValue(method = "hasRestriction", at = @At("RETURN"))
-	private boolean loquat$hasRestriction(boolean original) {
+	@ModifyReturnValue(method = "hasHome", at = @At("RETURN"))
+	private boolean loquat$hasHome(boolean original) {
 		return original || loquat$restriction != null;
 	}
 
-	@Inject(method = "clearRestriction", at = @At("HEAD"))
-	private void loquat$clearRestriction(CallbackInfo ci) {
+	@Inject(method = "clearHome", at = @At("HEAD"))
+	private void loquat$clearHome(CallbackInfo ci) {
 		loquat$restriction = null;
 	}
 
-	@ModifyReturnValue(method = "getRestrictCenter", at = @At("RETURN"))
-	private BlockPos loquat$getRestrictCenter(BlockPos original) {
-		if (loquat$restriction != null && restrictCenter == BlockPos.ZERO) {
+	@ModifyReturnValue(method = "getHomePosition", at = @At("RETURN"))
+	private BlockPos loquat$getHomePosition(BlockPos original) {
+		if (loquat$restriction != null && homePosition == BlockPos.ZERO) {
 			Vec3 center = loquat$restriction.getArea().getCenter();
-			restrictCenter = new BlockPos((int) center.x, (int) center.y, (int) center.z);
-			return restrictCenter;
+			homePosition = new BlockPos((int) center.x, (int) center.y, (int) center.z);
+			return homePosition;
 		}
 		return original;
 	}
 
-	@ModifyReturnValue(method = "getRestrictRadius", at = @At("RETURN"))
-	private float loquat$getRestrictRadius(float original) {
-		if (loquat$restriction != null && restrictRadius == -1.0f) {
+	@ModifyReturnValue(method = "getHomeRadius", at = @At("RETURN"))
+	private int loquat$getHomeRadius(int original) {
+		if (loquat$restriction != null && homeRadius == -1) {
 			AABB aabb = loquat$restriction.getArea().getRoughAABB();
-			restrictRadius = (float) Math.max(aabb.getXsize(), aabb.getZsize()) / 2;
-			return restrictRadius;
+			homeRadius = (int) (Math.max(aabb.getXsize(), aabb.getZsize()) / 2);
+			return homeRadius;
 		}
 		return original;
 	}

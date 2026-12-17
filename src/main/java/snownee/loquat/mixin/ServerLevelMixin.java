@@ -43,7 +43,7 @@ public class ServerLevelMixin implements AreaManagerContainer {
 		loquat$areaManager = null;
 	}
 
-	@Inject(at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/raid/Raids;tick()V"), method = "tick")
+	@Inject(at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/raid/Raids;tick(Lnet/minecraft/server/level/ServerLevel;)V"), method = "tick")
 	private void loquat$tick(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
 		// ensure area manager is initialized
 		AreaManager.of((ServerLevel) (Object) this).tick();

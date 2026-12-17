@@ -68,8 +68,8 @@ public record SSyncRestrictionPacket(CompoundTag data) implements CustomPacketPa
 				var manager = LoquatClient.get().restrictionOf(player);
 				manager.resetForClient();
 				Object2IntMap<Area> rules = manager.getRules();
-				AreaManager.loadAreas(tag.getList("0", Tag.TAG_COMPOUND), (area, areaTag) -> {
-					rules.put(area, areaTag.getInt("Flags"));
+				AreaManager.loadAreas(tag.getListOrEmpty("0"), (area, areaTag) -> {
+					rules.put(area, areaTag.getIntOr("Flags", 0));
 				});
 			});
 		}

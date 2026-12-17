@@ -69,7 +69,7 @@ public record SOutlinesPacket(long expire, boolean clear, boolean highlight, Com
 					client.clearDebugAreas();
 				}
 				var outlines = packet.highlight() ? client.highlightOutlines : client.normalOutlines;
-				for (Area area : AreaManager.loadAreas(packet.areas().getList("0", Tag.TAG_COMPOUND))) {
+				for (Area area : AreaManager.loadAreas(packet.areas().getListOrEmpty("0"))) {
 					var debugData = new LoquatClient.RenderDebugData(
 							area,
 							packet.highlight() ? LoquatClient.DebugAreaType.HIGHLIGHT : LoquatClient.DebugAreaType.NORMAL,

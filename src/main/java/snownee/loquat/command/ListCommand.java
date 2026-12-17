@@ -68,24 +68,22 @@ public class ListCommand {
 		source.sendSystemMessage(Component.translatable("loquat.command.list.total", areas.size())
 				.withStyle(ChatFormatting.YELLOW)
 				.append(Component.translatable("loquat.command.list.refresh")
-						.withStyle(style -> style.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, '/' + ctx.getInput())))
+						.withStyle(style -> style.withClickEvent(new ClickEvent.RunCommand('/' + ctx.getInput())))
 				));
 		for (Area area : areas) {
 			var center = area.getCenter();
 			var component = Component.empty();
 			component.append(Component.translatable("loquat.command.list.pos", (int) center.x, (int) center.y, (int) center.z)
 					.withStyle(style -> {
-						style = style.withClickEvent(new ClickEvent(
-								ClickEvent.Action.RUN_COMMAND,
-								"/execute in %s run tp @s %.2f %.2f %.2f".formatted(source.getLevel().dimension().location(),
+						style = style.withClickEvent(new ClickEvent.RunCommand(
+								"/execute in %s run tp @s %.2f %.2f %.2f".formatted(source.getLevel().dimension().identifier(),
 										center.x,
 										center.y,
 										center.z)));
 						if (selectedAreas.contains(area.getUuid())) {
 							style = style.withColor(ChatFormatting.GREEN);
 						}
-						return style.withHoverEvent(new HoverEvent(
-								HoverEvent.Action.SHOW_TEXT,
+						return style.withHoverEvent(new HoverEvent.ShowText(
 								Component.translatable("loquat.command.list.teleport")));
 					})
 			);
@@ -116,7 +114,7 @@ public class ListCommand {
 			component.append(Component.translatable("loquat.command.list.more")
 					.withStyle(clickEvent("info", source, area, info.getString()))
 					.withStyle(style -> {
-						return style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, info));
+						return style.withHoverEvent(new HoverEvent.ShowText(info));
 					})
 			);
 			component.append(" ");
@@ -143,9 +141,8 @@ public class ListCommand {
 	}
 
 	private static UnaryOperator<Style> clickEvent(String type, CommandSourceStack source, Area area, @Nullable String extra) {
-		return style -> style.withClickEvent(new ClickEvent(
-				ClickEvent.Action.COPY_TO_CLIPBOARD,
-				"@loquat %s %s %s %s".formatted(type, source.getLevel().dimension().location(), area.getUuid(), extra)));
+		return style -> style.withClickEvent(new ClickEvent.CopyToClipboard(
+				"@loquat %s %s %s %s".formatted(type, source.getLevel().dimension().identifier(), area.getUuid(), extra)));
 	}
 
 }

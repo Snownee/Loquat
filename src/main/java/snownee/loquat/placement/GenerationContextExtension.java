@@ -2,7 +2,7 @@ package snownee.loquat.placement;
 
 import org.jetbrains.annotations.Nullable;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.levelgen.structure.Structure;
 
 /**
@@ -16,14 +16,14 @@ public final class GenerationContextExtension {
 	private static final ThreadLocal<GenerationContextExtension> CURRENT = new ThreadLocal<>();
 
 	private final Structure.GenerationContext context;
-	private final ResourceLocation structureId;
+	private final Identifier structureId;
 
-	private GenerationContextExtension(Structure.GenerationContext context, ResourceLocation structureId) {
+	private GenerationContextExtension(Structure.GenerationContext context, Identifier structureId) {
 		this.context = context;
 		this.structureId = structureId;
 	}
 
-	public static void set(Structure.GenerationContext context, @Nullable ResourceLocation structureId) {
+	public static void set(Structure.GenerationContext context, @Nullable Identifier structureId) {
 		if (structureId == null) {
 			CURRENT.remove();
 		} else {
@@ -32,7 +32,7 @@ public final class GenerationContextExtension {
 	}
 
 	@Nullable
-	public static ResourceLocation take(Structure.GenerationContext context) {
+	public static Identifier take(Structure.GenerationContext context) {
 		GenerationContextExtension extension = CURRENT.get();
 		CURRENT.remove();
 		return extension != null && extension.context == context ? extension.structureId : null;

@@ -1,4 +1,4 @@
-@NotNullByDefault
+@NullMarked
 package snownee.loquat.mixin.kubejs;
 
-import snownee.kiwi.util.NotNullByDefault;
+import org.jspecify.annotations.NullMarked;

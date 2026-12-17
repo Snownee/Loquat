@@ -8,6 +8,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 import snownee.kiwi.network.KPacketSender;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PayloadContext;
@@ -46,11 +47,11 @@ public record CSelectAreaPacket(boolean select, UUID uuid) implements CustomPack
 		@Override
 		public void handle(CSelectAreaPacket packet, PayloadContext context) {
 			ServerPlayer sender = context.serverPlayer();
-			if (!sender.hasPermissions(2)) {
+			if (!sender.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
 				return;
 			}
 			context.execute(() -> {
-				AreaManager manager = AreaManager.of(sender.serverLevel());
+				AreaManager manager = AreaManager.of(sender.level());
 				Area area = manager.get(packet.uuid());
 				if (area == null) {
 					return;

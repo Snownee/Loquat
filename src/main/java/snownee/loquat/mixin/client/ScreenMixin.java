@@ -3,22 +3,28 @@ package snownee.loquat.mixin.client;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.ClickEvent;
+import org.jetbrains.annotations.Nullable;
 import snownee.loquat.client.ClientHooks;
 
 @Mixin(Screen.class)
 public class ScreenMixin {
 
 	@Inject(
-			method = "handleComponentClicked",
-			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/KeyboardHandler;setClipboard(Ljava/lang/String;)V"),
+			method = "defaultHandleClickEvent",
+			at = @At("HEAD"),
 			cancellable = true)
-	private void loquat$handleComponentClicked(Style style, CallbackInfoReturnable<Boolean> cir) {
-		if (ClientHooks.handleComponentClicked(style.getClickEvent().getValue())) {
-			cir.setReturnValue(true);
+	private static void loquat$handleComponentClicked(
+			ClickEvent event,
+			Minecraft minecraft,
+			@Nullable Screen activeScreen,
+			CallbackInfo ci) {
+		if (event instanceof ClickEvent.CopyToClipboard(String value) && ClientHooks.handleComponentClicked(value)) {
+			ci.cancel();
 		}
 	}
 

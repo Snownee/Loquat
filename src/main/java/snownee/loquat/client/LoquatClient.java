@@ -11,16 +11,15 @@ import com.google.common.base.Joiner;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.google.common.math.LongMath;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
-
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.debug.DebugRenderer;
+import net.minecraft.gizmos.GizmoStyle;
+import net.minecraft.gizmos.Gizmos;
+import net.minecraft.gizmos.TextGizmo;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -48,24 +47,17 @@ public class LoquatClient {
 
 	private LoquatClient() {
 		renderers.put(AreaTypes.BOX, (ctx, data) -> {
-			var aabb = ((AABBArea) data.area).getAabb().inflate(0.01).move(ctx.pos);
+			var aabb = ((AABBArea) data.area).getAabb().inflate(0.01);
 			var color = data.type.color;
 			float alpha = 1;
 			if (ctx.time() + 10 > data.expire) {
 				alpha *= (data.expire - ctx.time()) / 10F;
 			}
-			RenderUtil.renderLineBox(ctx.poseStack, ctx.bufferSource, aabb, color.getRed() / 255F, color.getGreen() / 255F, color.getBlue() / 255F, alpha);
-			RenderSystem.enableBlend();
-			RenderSystem.defaultBlendFunc();
-			RenderSystem.enableDepthTest();
-			DebugRenderer.renderFilledBox(
-					ctx.poseStack,
-					ctx.bufferSource,
+			int stroke = ARGB.color((int) (alpha * 255), color.getRed(), color.getGreen(), color.getBlue());
+			int fill = ARGB.color((int) (alpha * 0.2F * 255), color.getRed(), color.getGreen(), color.getBlue());
+			Gizmos.cuboid(
 					aabb,
-					color.getRed() / 255F,
-					color.getGreen() / 255F,
-					color.getBlue() / 255F,
-					alpha * 0.2F);
+					GizmoStyle.strokeAndFill(stroke, 1.0F, fill));
 		});
 	}
 
@@ -114,7 +106,7 @@ public class LoquatClient {
 		Minecraft.getInstance().getChatListener().handleSystemMessage(behavior.getNotificationMessage(), true);
 	}
 
-	public void render(PoseStack matrixStack, MultiBufferSource.BufferSource bufferSource, Vec3 pos) {
+	public void render() {
 		ClientLevel level = Minecraft.getInstance().level;
 		LocalPlayer player = Minecraft.getInstance().player;
 		if (level == null || player == null) {
@@ -130,38 +122,31 @@ public class LoquatClient {
 			return;
 		}
 		long time = level.getGameTime();
-		var context = new RenderDebugContext(matrixStack, bufferSource, time, pos);
+		var context = new RenderDebugContext(time);
 		if (!outlines.isEmpty()) {
-			renderAreas(context, level, player, outlines);
+			renderAreas(context, player, outlines);
 		}
 		if (!selections.isEmpty()) {
-			renderSelections(context, level, selections);
+			renderSelections(selections);
 		}
 	}
 
-	private void renderAreas(RenderDebugContext context, ClientLevel level, LocalPlayer player, Map<UUID, RenderDebugData> outlines) {
+	private void renderAreas(RenderDebugContext context, LocalPlayer player, Map<UUID, RenderDebugData> outlines) {
 		outlines.values().removeIf(data -> context.time >= data.expire);
 		SelectionManager selectionManager = SelectionManager.of(player);
+		Vec3 cameraPos = Minecraft.getInstance().gameRenderer.getMainCamera().position();
 		for (var data : outlines.values()) {
 			{
-				if (data.area.distanceToSqr(context.pos.reverse()) > 128 * 128) {
+				if (data.area.distanceToSqr(cameraPos) > 128 * 128) {
 					continue;
 				}
 				var center = data.area.getCenter();
 				if (player.isShiftKeyDown() && !data.area.getTags().isEmpty()) {
 					var tags = Joiner.on(", ").join(data.area.getTags());
-					DebugRenderer.renderFloatingText(
-							context.poseStack,
-							context.bufferSource,
+					Gizmos.billboardText(
 							tags,
-							center.x,
-							center.y,
-							center.z,
-							0,
-							0.045F,
-							true,
-							0,
-							true);
+							center,
+							TextGizmo.Style.forColorAndCentered(0xFFFFFFFF).withScale(0.72F));
 				}
 			}
 			if (data.type != DebugAreaType.HIGHLIGHT) {
@@ -180,16 +165,11 @@ public class LoquatClient {
 						} else {
 							aabb = aabb.deflate(0.2, 0.5, 0.2).move(0, -0.48, 0);
 						}
-						RenderUtil.renderLineBox(context.poseStack, context.bufferSource, aabb.move(context.pos), 1, 0.6F, 0, alpha);
-						DebugRenderer.renderFloatingText(
-								context.poseStack,
-								context.bufferSource,
+						RenderUtil.renderLineBox(aabb, 1, 0.6F, 0, alpha);
+						Gizmos.billboardText(
 								name,
-								center.x,
-								center.y,
-								center.z,
-								0,
-								0.045F);
+								center,
+								TextGizmo.Style.forColorAndCentered(0xFFFFFFFF).withScale(0.72F));
 					}
 				});
 			}
@@ -197,10 +177,10 @@ public class LoquatClient {
 		}
 	}
 
-	private void renderSelections(RenderDebugContext context, ClientLevel level, List<PosSelection> selections) {
+	private void renderSelections(List<PosSelection> selections) {
 		for (PosSelection selection : selections) {
 			AABB aabb = selection.toAABB().inflate(0.01);
-			RenderUtil.renderLineBox(context.poseStack, context.bufferSource, aabb.move(context.pos), 0.4F, 0.4F, 1, 1);
+			RenderUtil.renderLineBox(aabb, 0.4F, 0.4F, 1, 1);
 		}
 	}
 
@@ -235,7 +215,7 @@ public class LoquatClient {
 		}
 	}
 
-	public record RenderDebugContext(PoseStack poseStack, MultiBufferSource bufferSource, long time, Vec3 pos) {
+	public record RenderDebugContext(long time) {
 	}
 
 }

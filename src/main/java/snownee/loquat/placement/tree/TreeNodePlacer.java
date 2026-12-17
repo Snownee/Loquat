@@ -22,7 +22,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.JigsawBlock;
 import net.minecraft.world.level.block.Rotation;
@@ -56,7 +56,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 		this.buildTreeFunction = buildTreeFunction;
 	}
 
-	public static Optional<ResourceLocation> getStructureId(StructurePoolElement element) {
+	public static Optional<Identifier> getStructureId(StructurePoolElement element) {
 		if (element instanceof SinglePoolElementAccess) {
 			return ((SinglePoolElementAccess) element).getTemplate().left();
 		}
@@ -64,13 +64,13 @@ public class TreeNodePlacer implements LoquatPlacer {
 	}
 
 	@Override
-	public boolean accept(ResourceLocation structureId) {
+	public boolean accept(Identifier structureId) {
 		return structureIdPattern.matcher(structureId.toString()).matches();
 	}
 
 	@Override
 	public Structure.GenerationStub place(
-			ResourceLocation structureId,
+			Identifier structureId,
 			Structure.GenerationContext generationContext,
 			BlockPos defaultStartPos,
 			VoxelShape defaultValidSpace,
@@ -80,7 +80,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 			LiquidSettings liquidSettings) {
 		return new Structure.GenerationStub(defaultStartPos, structurePiecesBuilder -> {
 			try {
-				TreeNode root = new TreeNode(ResourceLocation.withDefaultNamespace("start"), null);
+				TreeNode root = new TreeNode(Identifier.withDefaultNamespace("start"), null);
 				// RandomSource.create() seeds itself from RandomSupport.generateUniqueSeed(), which is unrelated to the
 				// world seed. Derive from the generation context instead so the tree stays seed-deterministic.
 				RandomSource random = RandomSource.create(generationContext.random().nextLong());
@@ -140,28 +140,28 @@ public class TreeNodePlacer implements LoquatPlacer {
 			StructureTemplateManager structureTemplateManager,
 			RandomSource random,
 			Registry<StructureTemplatePool> pools,
-			ResourceLocation structureId,
+			Identifier structureId,
 			LiquidSettings liquidSettings) {
 		Step step = steps.peek();
 		StructurePoolElement element = step.piece.getElement();
 		BlockPos blockPos = step.piece.getPosition();
 		Rotation rotation = step.piece.getRotation();
-		List<StructureTemplate.StructureBlockInfo> jigsawBlocks = element.getShuffledJigsawBlocks(
+		List<StructureTemplate.JigsawBlockInfo> jigsawBlocks = element.getShuffledJigsawBlocks(
 				structureTemplateManager,
 				BlockPos.ZERO,
 				rotation,
 				random);
-		ListMultimap<String, StructureTemplate.StructureBlockInfo> byJointName = ArrayListMultimap.create();
-		Set<StructureTemplate.StructureBlockInfo> resolvedJigsaws = Sets.newHashSet();
+		ListMultimap<String, StructureTemplate.JigsawBlockInfo> byJointName = ArrayListMultimap.create();
+		Set<StructureTemplate.JigsawBlockInfo> resolvedJigsaws = Sets.newHashSet();
 		for (var jigsawBlock : jigsawBlocks) {
-			if (step.jointPos.equals(jigsawBlock.pos().offset(blockPos))) {
+			if (step.jointPos.equals(jigsawBlock.info().pos().offset(blockPos))) {
 				resolvedJigsaws.add(jigsawBlock);
 				continue;
 			}
-			String jointName = jigsawBlock.nbt().getString("name");
+			String jointName = jigsawBlock.name().toString();
 			byJointName.put(jointName, jigsawBlock);
 		}
-		StructureTemplate.StructureBlockInfo selectedJigsaw = null;
+		StructureTemplate.JigsawBlockInfo selectedJigsaw = null;
 		for (TreeNode child : node.getChildren()) {
 			if (!hasPool(pools, child, structureId)) {
 				// A broken node costs its own branch, not the whole structure.
@@ -206,7 +206,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 			if (resolvedJigsaws.contains(jigsawBlock)) {
 				continue;
 			}
-			String jointName = jigsawBlock.nbt().getString("name");
+			String jointName = jigsawBlock.name().toString();
 			TreeNode fallbackNode = node.getFallbackNodeProvider().apply(jointName);
 			if (fallbackNode == null) {
 				continue;
@@ -217,20 +217,20 @@ public class TreeNodePlacer implements LoquatPlacer {
 	}
 
 	@Nullable
-	private StructureTemplate.StructureBlockInfo tryPlaceNode(
+	private StructureTemplate.JigsawBlockInfo tryPlaceNode(
 			TreeNode node,
 			StepStack steps,
 			StructureTemplateManager structureTemplateManager,
 			RandomSource random,
 			Registry<StructureTemplatePool> pools,
-			ResourceLocation structureId,
+			Identifier structureId,
 			TreeNode child,
-			StructureTemplate.StructureBlockInfo jigsawBlock,
+			StructureTemplate.JigsawBlockInfo jigsawBlock,
 			Step parentStep,
 			boolean fallback,
 			LiquidSettings liquidSettings) {
-		BlockPos jointPos = parentStep.piece.getPosition().offset(jigsawBlock.pos());
-		Direction direction = JigsawBlock.getFrontFacing(jigsawBlock.state());
+		BlockPos jointPos = parentStep.piece.getPosition().offset(jigsawBlock.info().pos());
+		Direction direction = JigsawBlock.getFrontFacing(jigsawBlock.info().state());
 		BlockPos thatJointPos = child.isOffsetTowardsJigsawFront() ? jointPos.relative(direction) : jointPos;
 		if (!fallback) {
 			double dist = parentStep.jointPos.distSqr(jointPos);
@@ -251,17 +251,17 @@ public class TreeNodePlacer implements LoquatPlacer {
 				continue;
 			}
 			for (Rotation rotation2 : Rotation.getShuffled(random)) {
-				List<StructureTemplate.StructureBlockInfo> jigsawBlocks1 = template.getShuffledJigsawBlocks(
+				List<StructureTemplate.JigsawBlockInfo> jigsawBlocks1 = template.getShuffledJigsawBlocks(
 						structureTemplateManager,
 						BlockPos.ZERO,
 						rotation2,
 						random);
-				for (StructureTemplate.StructureBlockInfo jigsawBlock1 : jigsawBlocks1) {
+				for (StructureTemplate.JigsawBlockInfo jigsawBlock1 : jigsawBlocks1) {
 					if (!JigsawBlock.canAttach(jigsawBlock, jigsawBlock1)) {
 						continue;
 					}
 					hasAnyTarget = true;
-					BlockPos thatPiecePos = thatJointPos.offset(jigsawBlock1.pos().multiply(-1));
+					BlockPos thatPiecePos = thatJointPos.offset(jigsawBlock1.info().pos().multiply(-1));
 					BoundingBox boundingBox = template.getBoundingBox(structureTemplateManager, thatPiecePos, rotation2);
 					PoolElementStructurePiece piece = new PoolElementStructurePiece(
 							structureTemplateManager,
@@ -291,7 +291,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 		return null;
 	}
 
-	private boolean hasPool(Registry<StructureTemplatePool> pools, TreeNode child, ResourceLocation structureId) {
+	private boolean hasPool(Registry<StructureTemplatePool> pools, TreeNode child, Identifier structureId) {
 		if (pools.containsKey(child.getPool())) {
 			return true;
 		}
@@ -299,14 +299,14 @@ public class TreeNodePlacer implements LoquatPlacer {
 		return false;
 	}
 
-	private void logUnknownPool(TreeNode child, ResourceLocation structureId) {
+	private void logUnknownPool(TreeNode child, Identifier structureId) {
 		Loquat.LOGGER.error("Unknown template pool {} for joint {} in structure {}, skipping the node",
 				child.getPool(), child.getParentEdge(), structureId);
 	}
 
 	private record Step(PoolElementStructurePiece piece, VoxelShape validSpace, BlockPos jointPos, TreeNode node) {
 
-		Optional<ResourceLocation> structureId() {
+		Optional<Identifier> structureId() {
 			return getStructureId(piece.getElement());
 		}
 
@@ -314,7 +314,7 @@ public class TreeNodePlacer implements LoquatPlacer {
 
 	private static class StepStack extends Stack<Step> {
 
-		private final SetMultimap<String, ResourceLocation> uniqueGroups = HashMultimap.create();
+		private final SetMultimap<String, Identifier> uniqueGroups = HashMultimap.create();
 
 		public boolean hasDuplicateElement(String group, StructurePoolElement element) {
 			if (group == null) {

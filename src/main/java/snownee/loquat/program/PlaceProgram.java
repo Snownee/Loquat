@@ -5,7 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.world.level.Level;
 import snownee.loquat.Loquat;
@@ -23,7 +23,7 @@ public interface PlaceProgram {
 	@Nullable
 	static PlaceProgram parse(JsonElement json) {
 		JsonObject jsonObject = json.getAsJsonObject();
-		ResourceLocation type = ResourceLocation.tryParse(GsonHelper.getAsString(jsonObject, "type"));
+		Identifier type = Identifier.tryParse(GsonHelper.getAsString(jsonObject, "type"));
 		return LoquatRegistries.PLACE_PROGRAM.getOptional(type).map($ -> $.create(jsonObject)).orElse(null);
 	}
 

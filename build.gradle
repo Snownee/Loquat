@@ -2,8 +2,8 @@ plugins {
     id 'idea'
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.147'
-    id "io.freefair.lombok" version "8.4"
+    id 'net.neoforged.moddev' version '2.0.150'
+    id "io.freefair.lombok" version "9.8.3"
     id "me.modmuss50.mod-publish-plugin" version "2.+"
 }
 
@@ -14,7 +14,7 @@ version = project.minecraft_version + "-NeoForge-" + project.mod_version
 group = project.maven_group
 var realVersion = project.mod_version + "+neoforge"
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 repositories {
     mavenLocal()

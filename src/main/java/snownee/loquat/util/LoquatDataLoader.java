@@ -13,6 +13,9 @@ import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSerializationContext;
+import com.google.gson.JsonSerializer;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -20,9 +23,11 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.FileToIdConverter;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
+import net.minecraft.util.ExtraCodecs;
 import net.minecraft.util.profiling.ProfilerFiller;
 import snownee.kiwi.loader.Platform;
 import snownee.kiwi.util.KUtil;
@@ -30,7 +35,7 @@ import snownee.loquat.Loquat;
 import snownee.loquat.spawner.Difficulty;
 import snownee.lychee.util.json.JsonFragmentManager;
 
-public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener {
+public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener<JsonElement> {
 	public static final Gson GSON;
 
 	static {
@@ -38,19 +43,20 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener {
 				.setPrettyPrinting()
 				.disableHtmlEscaping()
 				.setLenient()
-				.registerTypeAdapter(ResourceLocation.class, new ResourceLocation.Serializer())
+				.registerTypeAdapter(Identifier.class, (JsonSerializer<Identifier>) (src, type, ctx) -> new JsonPrimitive(src.toString()))
+				.registerTypeAdapter(Identifier.class, (JsonDeserializer<Identifier>) (json, type, ctx) -> Identifier.parse(json.getAsString()))
 				.registerTypeAdapter(Difficulty.Provider.class, new Difficulty.DifficultyProviderSerializer());
 		GSON = gsonBuilder.create();
 	}
 
-	private final Map<ResourceLocation, T> objects = Maps.newHashMap();
-	private final ResourceLocation id;
+	private final Map<Identifier, T> objects = Maps.newHashMap();
+	private final Identifier id;
 	public final SuggestionProvider<CommandSourceStack> suggestionProvider;
 	private final Function<JsonElement, T> parser;
 	public boolean supportsFragment;
 
-	public LoquatDataLoader(ResourceLocation id, String dir, Function<JsonElement, T> parser) {
-		super(GSON, dir);
+	public LoquatDataLoader(Identifier id, String dir, Function<JsonElement, T> parser) {
+		super(ExtraCodecs.JSON, FileToIdConverter.json(dir));
 		this.id = id;
 		suggestionProvider = FallbackSuggestionProvider.register(id, this::suggest);
 		this.parser = parser;
@@ -60,8 +66,8 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener {
 	}
 
 	@Override
-	protected void apply(Map<ResourceLocation, JsonElement> map, ResourceManager resourceManager, ProfilerFiller profilerFiller) {
-		Map<ResourceLocation, T> loaded = Maps.newHashMap();
+	protected void apply(Map<Identifier, JsonElement> map, ResourceManager resourceManager, ProfilerFiller profilerFiller) {
+		Map<Identifier, T> loaded = Maps.newHashMap();
 		JsonFragmentManager fragmentManager = supportsFragment ? new JsonFragmentManager(resourceManager) : null;
 		map.forEach((id, json) -> {
 			try {
@@ -84,7 +90,11 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener {
 		objects.clear();
 	}
 
-	public T get(ResourceLocation id) {
+	public Identifier getId() {
+		return id;
+	}
+
+	public T get(Identifier id) {
 		return objects.get(id);
 	}
 

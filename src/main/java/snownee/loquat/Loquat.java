@@ -7,7 +7,7 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.SharedConstants;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import snownee.kiwi.loader.Platform;
 import snownee.kiwi.util.KUtil;
 import snownee.loquat.command.argument.AreaSelectorOptions;
@@ -29,10 +29,10 @@ public class Loquat {
 		}
 		hasLychee = Platform.isModLoaded("lychee");
 		AreaSelectorOptions.bootstrap();
-		CommonProxy.registerReloadListener(PlaceProgram.LOADER);
+		CommonProxy.registerReloadListener(PlaceProgram.LOADER.getId(), PlaceProgram.LOADER);
 	}
 
-	public static ResourceLocation id(String s) {
-		return Objects.requireNonNull(KUtil.RL(s, ID), "Invalid ResourceLocation: " + s);
+	public static Identifier id(String s) {
+		return Objects.requireNonNull(KUtil.RL(s, ID), "Invalid Identifier: " + s);
 	}
 }

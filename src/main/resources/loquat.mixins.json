@@ -3,7 +3,7 @@
 	"minVersion": "0.8",
 	"package": "snownee.loquat.mixin",
 	"plugin": "snownee.loquat.mixin.MixinPlugin",
-	"compatibilityLevel": "JAVA_21",
+	"compatibilityLevel": "JAVA_25",
 	"mixins": [
 		"BlockItemMixin",
 		"CommandsMixin",
@@ -15,6 +15,7 @@
 		"PlaceCommandMixin",
 		"PlayerMixin",
 		"PoolElementStructurePieceMixin",
+		"SavedDataStorageAccess",
 		"ServerLevelMixin",
 		"ServerPlayerMixin",
 		"SinglePoolElementAccess",

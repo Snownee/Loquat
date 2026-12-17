@@ -49,8 +49,8 @@ public class PoolElementStructurePieceMixin implements LoquatStructurePiece {
 			method = "<init>(Lnet/minecraft/world/level/levelgen/structure/pieces/StructurePieceSerializationContext;Lnet/minecraft/nbt/CompoundTag;)V",
 			at = @At("TAIL"))
 	private void loquat$loadAttachedData(StructurePieceSerializationContext context, CompoundTag tag, CallbackInfo ci) {
-		if (tag.contains("Loquat", Tag.TAG_COMPOUND)) {
-			loquat$attachedData = tag.getCompound("Loquat").copy();
+		if (tag.contains("Loquat")) {
+			loquat$attachedData = tag.getCompoundOrEmpty("Loquat").copy();
 		}
 	}
 

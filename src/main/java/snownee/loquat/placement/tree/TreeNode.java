@@ -12,22 +12,22 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public class TreeNode {
 
 	public final List<String> tags = Lists.newArrayList();
 	@Getter
-	private final ResourceLocation pool;
+	private final Identifier pool;
 	@Getter
 	@Nullable
 	private final String parentEdge;
 	@Getter
 	private final List<TreeNode> children = ObjectArrayList.of();
 	@Getter
-	private final List<ResourceLocation> lowPriorityProcessors = ObjectArrayList.of();
+	private final List<Identifier> lowPriorityProcessors = ObjectArrayList.of();
 	@Getter
-	private final List<ResourceLocation> highPriorityProcessors = ObjectArrayList.of();
+	private final List<Identifier> highPriorityProcessors = ObjectArrayList.of();
 	@Getter
 	@Setter
 	private String uniqueGroup;
@@ -47,17 +47,17 @@ public class TreeNode {
 	@Setter
 	private boolean checkForCollisions = true;
 
-	public TreeNode(ResourceLocation pool) {
+	public TreeNode(Identifier pool) {
 		this(pool, null);
 	}
 
-	public TreeNode(ResourceLocation pool, @Nullable String parentEdge) {
+	public TreeNode(Identifier pool, @Nullable String parentEdge) {
 		this.pool = pool;
-		this.parentEdge = parentEdge == null ? null : ResourceLocation.parse(parentEdge).toString();
+		this.parentEdge = parentEdge == null ? null : Identifier.parse(parentEdge).toString();
 	}
 
 	public TreeNode addChild(String edgeName, String childPool) {
-		TreeNode child = new TreeNode(ResourceLocation.parse(childPool), edgeName);
+		TreeNode child = new TreeNode(Identifier.parse(childPool), edgeName);
 		children.add(child);
 		return child;
 	}

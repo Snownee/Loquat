@@ -14,6 +14,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 import snownee.kiwi.network.KPacketSender;
 import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PayloadContext;
@@ -57,11 +58,11 @@ public record CRequestOutlinesPacket(long time, boolean all, List<UUID> uuids) i
 		@Override
 		public void handle(CRequestOutlinesPacket packet, PayloadContext context) {
 			ServerPlayer sender = context.serverPlayer();
-			if (!sender.hasPermissions(2)) {
+			if (!sender.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
 				return;
 			}
 			context.execute(() -> {
-				ServerLevel level = sender.serverLevel();
+				ServerLevel level = sender.level();
 				long expire = LongMath.saturatedAdd(packet.time(), level.getGameTime());
 				AreaManager manager = AreaManager.of(level);
 				List<Area> areas;

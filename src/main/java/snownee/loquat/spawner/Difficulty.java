@@ -8,7 +8,7 @@ import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -16,7 +16,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import snownee.loquat.util.LoquatUtil;
 
 public class Difficulty {
-	public static final ResourceLocation DEFAULT_ID = ResourceLocation.withDefaultNamespace("default");
+	public static final Identifier DEFAULT_ID = Identifier.withDefaultNamespace("default");
 
 	public Provider provider;
 	public DifficultyLevel[] levels;

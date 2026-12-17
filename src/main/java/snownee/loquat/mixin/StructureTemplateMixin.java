@@ -39,9 +39,9 @@ public class StructureTemplateMixin {
 	@Inject(method = "load", at = @At("HEAD"))
 	private void loquat$load(HolderGetter<Block> holderGetter, CompoundTag tag, CallbackInfo ci) {
 		loquat$areas.clear();
-		if (tag.contains("Loquat", Tag.TAG_COMPOUND)) {
-			CompoundTag loquat = tag.getCompound("Loquat");
-			loquat$areas.addAll(AreaManager.loadAreas(loquat.getList("Areas", Tag.TAG_COMPOUND)));
+		if (tag.contains("Loquat")) {
+			CompoundTag loquat = tag.getCompoundOrEmpty("Loquat");
+			loquat$areas.addAll(AreaManager.loadAreas(loquat.getListOrEmpty("Areas")));
 		}
 	}
 
@@ -74,7 +74,7 @@ public class StructureTemplateMixin {
 	}
 
 	@Inject(method = "fillFromWorld", at = @At("HEAD"))
-	private void loquat$fillFromWorld(Level level, BlockPos pos, Vec3i size, boolean withEntities, Block toIgnore, CallbackInfo ci) {
+	private void loquat$fillFromWorld(Level level, BlockPos pos, Vec3i size, boolean withEntities, List<Block> ignoreBlocks, CallbackInfo ci) {
 		loquat$areas.clear();
 		if (!(level instanceof ServerLevel serverLevel)) {
 			return;

@@ -34,7 +34,7 @@ public class RestrictInstance {
 	public static RestrictInstance of(Player player) {
 		if (player instanceof LoquatServerPlayer) {
 			return ((LoquatServerPlayer) player).loquat$getRestrictionInstance();
-		} else if (player.level().isClientSide) {
+		} else if (player.level().isClientSide()) {
 			return LoquatClient.get().restrictionOf(player);
 		}
 		throw new IllegalArgumentException("Unknown player type: " + player);
@@ -87,7 +87,7 @@ public class RestrictInstance {
 		ListTag listTag = new ListTag();
 		rules.forEach((area, flags) -> {
 			CompoundTag tag = new CompoundTag();
-			tag.putUUID("UUID", area.getUuid());
+			tag.store("UUID", net.minecraft.core.UUIDUtil.CODEC, area.getUuid());
 			tag.putInt("Flags", flags);
 			listTag.add(tag);
 		});
@@ -102,9 +102,9 @@ public class RestrictInstance {
 		}
 		listTag.forEach(rawtag -> {
 			CompoundTag tag = (CompoundTag) rawtag;
-			Area area = manager.get(tag.getUUID("UUID"));
+			Area area = manager.get(tag.read("UUID", net.minecraft.core.UUIDUtil.CODEC).orElseThrow());
 			if (area != null) {
-				rules.put(area, tag.getInt("Flags"));
+				rules.put(area, tag.getIntOr("Flags", 0));
 			}
 		});
 	}

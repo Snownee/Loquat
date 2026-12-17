@@ -8,7 +8,7 @@ import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.network.chat.Component;
 import snownee.loquat.command.argument.AreaArgument;
 import snownee.loquat.core.area.Area;
@@ -22,7 +22,7 @@ public class PlaceCommand {
 	public static LiteralArgumentBuilder<CommandSourceStack> register() {
 		return Commands.literal("place")
 				.then(Commands.argument("areas", AreaArgument.areas())
-						.then(Commands.argument("program", ResourceLocationArgument.id())
+						.then(Commands.argument("program", IdentifierArgument.id())
 								.suggests(PlaceProgram.LOADER.suggestionProvider)
 								.executes(ctx -> {
 									var source = ctx.getSource();
@@ -42,7 +42,7 @@ public class PlaceCommand {
 
 	public static PlaceProgram getProgram(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
 		try {
-			PlaceProgram program = PlaceProgram.LOADER.get(ResourceLocationArgument.getId(ctx, "program"));
+			PlaceProgram program = PlaceProgram.LOADER.get(IdentifierArgument.getId(ctx, "program"));
 			Preconditions.checkNotNull(program);
 			return program;
 		} catch (Exception e) {

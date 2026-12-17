@@ -5,7 +5,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 import com.mojang.datafixers.util.Either;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 
@@ -13,6 +13,6 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 public interface SinglePoolElementAccess {
 
 	@Accessor("template")
-	Either<ResourceLocation, StructureTemplate> getTemplate();
+	Either<Identifier, StructureTemplate> getTemplate();
 
 }

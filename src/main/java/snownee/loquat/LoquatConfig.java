@@ -3,7 +3,7 @@ package snownee.loquat;
 import java.util.Optional;
 
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import snownee.kiwi.config.KiwiConfig;
@@ -24,6 +24,6 @@ public class LoquatConfig {
 
 	@KiwiConfig.Listen("general.selectionItem")
 	public static void selectionItemChanged(String path) {
-		selectionItem = Optional.ofNullable(ResourceLocation.tryParse(selectionItemId)).map(BuiltInRegistries.ITEM::get).orElse(Items.AIR);
+		selectionItem = Optional.ofNullable(Identifier.tryParse(selectionItemId)).map(BuiltInRegistries.ITEM::getValue).orElse(Items.AIR);
 	}
 }

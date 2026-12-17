@@ -11,6 +11,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.synchronization.SuggestionProviders;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.permissions.Permissions;
 import snownee.kiwi.loader.Platform;
 import snownee.loquat.Loquat;
 import snownee.loquat.client.LoquatClient;
@@ -43,7 +44,7 @@ public class LoquatCommand {
 			});
 
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-		LiteralArgumentBuilder<CommandSourceStack> builder = Commands.literal(Loquat.ID).requires(cs -> cs.hasPermission(2))
+		LiteralArgumentBuilder<CommandSourceStack> builder = Commands.literal(Loquat.ID).requires(cs -> cs.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
 				.then(CreateCommand.register())
 				.then(DeleteCommand.register())
 				.then(ListCommand.register())
@@ -60,7 +61,7 @@ public class LoquatCommand {
 		if (Loquat.hasLychee) {
 			builder.then(SpawnCommand.register());
 		} else {
-			builder.then(Commands.literal("spawn").requires(cs -> cs.hasPermission(2)).executes(ctx -> {
+		builder.then(Commands.literal("spawn").requires(cs -> cs.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)).executes(ctx -> {
 				ctx.getSource().sendFailure(Component.translatable("loquat.command.lycheeNotInstalled"));
 				return 0;
 			}));

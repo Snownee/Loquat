@@ -59,7 +59,7 @@ public class PlayerEnterExitAreaEvent extends AreaEvent {
 		@Override
 		public PlayerEnterExitAreaEvent deserialize(Area area, CompoundTag data) {
 			PlayerEnterExitAreaEvent event = new PlayerEnterExitAreaEvent(area);
-			for (Tag tag : data.getList("Players", Tag.TAG_COMPOUND)) {
+			for (Tag tag : data.getListOrEmpty("Players")) {
 				event.pendingPlayers.add(((CompoundTag) tag).getUUID("UUID"));
 			}
 			return event;

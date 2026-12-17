@@ -117,12 +117,12 @@ public class AABBArea extends Area {
 		int maxX = SectionPos.blockToSectionCoord(aabb.maxX);
 		int maxZ = SectionPos.blockToSectionCoord(aabb.maxZ);
 		if (minX == maxX && minZ == maxZ) {
-			return LongSet.of(ChunkPos.asLong(minX, minZ));
+			return LongSet.of(ChunkPos.pack(minX, minZ));
 		}
 		LongList list = new LongArrayList((maxX - minX + 1) * (maxZ - minZ + 1));
 		for (int x = minX; x <= maxX; x++) {
 			for (int z = minZ; z <= maxZ; z++) {
-				list.add(ChunkPos.asLong(x, z));
+				list.add(ChunkPos.pack(x, z));
 			}
 		}
 		return list;
@@ -138,7 +138,7 @@ public class AABBArea extends Area {
 
 		@Override
 		public AABBArea deserialize(CompoundTag data) {
-			return new AABBArea(AABBSerializer.read(data.getList("AABB", Tag.TAG_DOUBLE)));
+			return new AABBArea(AABBSerializer.read(data.getListOrEmpty("AABB")));
 		}
 
 		@Override
@@ -149,7 +149,7 @@ public class AABBArea extends Area {
 
 		@Override
 		public Meta meta(CompoundTag data) {
-			AABB aabb = AABBSerializer.read(data.getList("AABB", Tag.TAG_DOUBLE));
+			AABB aabb = AABBSerializer.read(data.getListOrEmpty("AABB"));
 			return new Meta(aabb, AABBArea.getChunksIn(aabb), aabb);
 		}
 

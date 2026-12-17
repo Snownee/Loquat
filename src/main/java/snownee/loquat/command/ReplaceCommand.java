@@ -26,7 +26,7 @@ public class ReplaceCommand {
 							}
 							var selection = LoquatCommand.getSingleSelectionAndClear(ctx);
 							var tag = AreaManager.saveAreas(List.of(area));
-							tag.getCompound(0).put("AABB", AABBSerializer.write(selection.toAABB()));
+							tag.getCompoundOrEmpty(0).put("AABB", AABBSerializer.write(selection.toAABB()));
 							var source = ctx.getSource();
 							var areaManager = AreaManager.of(source.getLevel());
 							areaManager.remove(area.getUuid());

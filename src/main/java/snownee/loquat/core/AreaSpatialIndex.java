@@ -38,7 +38,7 @@ final class AreaSpatialIndex<T> {
 		int maxZ = regionCoord(bounds.maxZ);
 		for (int x = minX; x <= maxX; x++) {
 			for (int z = minZ; z <= maxZ; z++) {
-				Region<T> region = regions.computeIfAbsent(ChunkPos.asLong(x, z), $ -> new Region<>());
+				Region<T> region = regions.computeIfAbsent(ChunkPos.pack(x, z), $ -> new Region<>());
 				if (region.items.add(item)) {
 					region.dirty = true;
 				}
@@ -54,7 +54,7 @@ final class AreaSpatialIndex<T> {
 		int maxZ = regionCoord(bounds.maxZ);
 		for (int x = minX; x <= maxX; x++) {
 			for (int z = minZ; z <= maxZ; z++) {
-				long key = ChunkPos.asLong(x, z);
+				long key = ChunkPos.pack(x, z);
 				Region<T> region = regions.get(key);
 				if (region != null && region.items.remove(item)) {
 					if (region.items.isEmpty()) {
@@ -80,7 +80,7 @@ final class AreaSpatialIndex<T> {
 		int maxZ = regionCoord(aabb.maxZ);
 		for (int x = minX; x <= maxX; x++) {
 			for (int z = minZ; z <= maxZ; z++) {
-				Region<T> region = regions.get(ChunkPos.asLong(x, z));
+				Region<T> region = regions.get(ChunkPos.pack(x, z));
 				if (region == null) {
 					continue;
 				}

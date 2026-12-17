@@ -13,7 +13,7 @@ import com.google.common.collect.Lists;
 import com.google.common.primitives.Doubles;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
-import net.minecraft.advancements.critereon.MinMaxBounds;
+import net.minecraft.advancements.criterion.MinMaxBounds;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.AABB;

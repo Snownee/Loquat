@@ -21,12 +21,12 @@ public interface AABBSerializer {
 			throw new IllegalArgumentException("Invalid AABB data: expected 6 doubles but got " + doubleList.size());
 		}
 		return new AABB(
-				doubleList.getDouble(0),
-				doubleList.getDouble(1),
-				doubleList.getDouble(2),
-				doubleList.getDouble(3),
-				doubleList.getDouble(4),
-				doubleList.getDouble(5));
+				doubleList.getDoubleOr(0, 0),
+				doubleList.getDoubleOr(1, 0),
+				doubleList.getDoubleOr(2, 0),
+				doubleList.getDoubleOr(3, 0),
+				doubleList.getDoubleOr(4, 0),
+				doubleList.getDoubleOr(5, 0));
 	}
 
 }

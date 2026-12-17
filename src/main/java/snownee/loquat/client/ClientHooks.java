@@ -10,7 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import snownee.loquat.core.select.SelectionManager;
@@ -24,7 +24,7 @@ public interface ClientHooks {
 			return false;
 		}
 		LocalPlayer player = Minecraft.getInstance().player;
-		ResourceLocation dimension = ResourceLocation.tryParse(s[2]);
+		Identifier dimension = Identifier.tryParse(s[2]);
 		if (player == null || dimension == null) {
 			return true;
 		}
@@ -37,14 +37,14 @@ public interface ClientHooks {
 		}
 		switch (s[1]) {
 			case "highlight" -> {
-				if (!player.level().dimension().location().equals(dimension)) {
-					player.displayClientMessage(Component.translatable("loquat.command.wrongDimension"), false);
+				if (!player.level().dimension().identifier().equals(dimension)) {
+					player.sendSystemMessage(Component.translatable("loquat.command.wrongDimension"));
 					return true;
 				}
 				CRequestOutlinesPacket.request(60, List.of(uuid));
 			}
 			case "info" -> {
-				if (Screen.hasControlDown()) {
+				if (Minecraft.getInstance().hasControlDown()) {
 					Minecraft.getInstance().keyboardHandler.setClipboard(s[4]);
 					Minecraft.getInstance().getChatListener().handleSystemMessage(Component.translatable("loquat.msg.copied"), false);
 				} else {
