@@ -156,3 +156,7 @@ publishMods {
         optional("huge-structure-blocks")
     }
 }
+
+tasks.named('publishModrinth') {
+    mustRunAfter(tasks.matching { it.name == 'publishCurseforge' })
+}
