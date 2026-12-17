@@ -46,6 +46,10 @@ public class LoquatClient {
 
 	private static final LoquatClient INSTANCE = new LoquatClient();
 	private static final double AIM_DISTANCE = 128;
+	private static final double BASE_INFLATE = 0.01;
+	private static final float COLOR_TRANSITION_RATE = 10F;
+	private static final float SELECTION_PULSE_DURATION = 0.35F;
+	private static final float SELECTION_PULSE_AMPLITUDE = 0.12F;
 	public final Map<UUID, RenderDebugData> normalOutlines = Maps.newConcurrentMap();
 	public final Map<UUID, RenderDebugData> highlightOutlines = Maps.newConcurrentMap();
 	public final Map<Area.Type<?>, BiConsumer<RenderDebugContext, RenderDebugData>> renderers = Maps.newHashMap();
@@ -54,8 +58,9 @@ public class LoquatClient {
 	private long lastNotifyRestrictionTime = Long.MIN_VALUE;
 	private final List<String> recentZoneNames = Lists.newArrayList();
 	private final Map<UUID, AimAnimation> aimAnimations = Maps.newHashMap();
+	private final Map<UUID, OutlineAnimation> outlineAnimations = Maps.newHashMap();
 	private final Set<UUID> dragVisited = Sets.newHashSet();
-	private final List<AABBArea> selectedForcefields = Lists.newArrayList();
+	private final List<SelectedForcefield> selectedForcefields = Lists.newArrayList();
 	private ResourceKey<Level> lastDimension;
 	private boolean outlineMode;
 	private boolean draggingAim;
@@ -67,15 +72,18 @@ public class LoquatClient {
 	private LoquatClient() {
 		renderers.put(AreaTypes.BOX, (ctx, data) -> {
 			var area = (AABBArea) data.area;
-			var color = data.type.color;
+			int rgb = data.colorRgb;
+			int red = (rgb >> 16) & 0xFF;
+			int green = (rgb >> 8) & 0xFF;
+			int blue = rgb & 0xFF;
 			float alpha = 1;
 			if (ctx.time() + 10 > data.expire) {
 				alpha *= (data.expire - ctx.time()) / 10F;
 			}
-			int stroke = ARGB.color((int) (alpha * 255), color.getRed(), color.getGreen(), color.getBlue());
-			int fill = ARGB.color((int) (alpha * 0.2F * 255), color.getRed(), color.getGreen(), color.getBlue());
+			int stroke = ARGB.color((int) (alpha * 255), red, green, blue);
+			int fill = ARGB.color((int) (alpha * 0.2F * 255), red, green, blue);
 			var style = GizmoStyle.strokeAndFill(stroke, 1.0F, fill);
-			emitBox(area, style);
+			emitBox(area, style, data.inflate);
 		});
 	}
 
@@ -100,7 +108,7 @@ public class LoquatClient {
 		return aimedArea;
 	}
 
-	public List<AABBArea> getSelectedForcefields() {
+	public List<SelectedForcefield> getSelectedForcefields() {
 		return selectedForcefields;
 	}
 
@@ -170,13 +178,15 @@ public class LoquatClient {
 		}
 		long time = level.getGameTime();
 		long now = Util.getMillis();
+		float dt = lastFrameTime < 0 ? 1F / 60F : Math.max(0F, Math.min(0.1F, (now - lastFrameTime) / 1000F));
+		lastFrameTime = now;
 		if (lastDimension != null && !lastDimension.equals(level.dimension())) {
 			clearDebugAreas();
 		}
 		lastDimension = level.dimension();
 		selectedForcefields.clear();
 		SelectionManager selectionManager = SelectionManager.of(player);
-		updateAim(player, selectionManager, time, now);
+		updateAim(player, selectionManager, time, dt);
 		updateAimDrag(player);
 		List<PosSelection> selections = selectionManager.getSelections();
 		Map<UUID, RenderDebugData> outlines = highlightOutlines.isEmpty() ? normalOutlines : highlightOutlines;
@@ -185,7 +195,7 @@ public class LoquatClient {
 		}
 		var context = new RenderDebugContext(time);
 		if (!outlines.isEmpty()) {
-			renderAreas(context, player, outlines);
+			renderAreas(context, player, outlines, dt);
 		}
 		if (!selections.isEmpty()) {
 			renderSelections(selections);
@@ -218,14 +228,12 @@ public class LoquatClient {
 		dragVisited.clear();
 	}
 
-	private void updateAim(LocalPlayer player, SelectionManager selectionManager, long time, long now) {
+	private void updateAim(LocalPlayer player, SelectionManager selectionManager, long time, float dt) {
 		Area target = null;
 		if (outlineMode && SelectionManager.isHoldingTool(player)) {
 			target = findAimedArea(Minecraft.getInstance().gameRenderer.getMainCamera(), time);
 		}
 		aimedArea = target;
-		float dt = lastFrameTime < 0 ? 1F / 60F : Math.max(0F, Math.min(0.1F, (now - lastFrameTime) / 1000F));
-		lastFrameTime = now;
 		if (target != null) {
 			UUID uuid = target.getUuid();
 			AimAnimation anim = aimAnimations.get(uuid);
@@ -274,7 +282,7 @@ public class LoquatClient {
 		return nearest;
 	}
 
-	private void renderAreas(RenderDebugContext context, LocalPlayer player, Map<UUID, RenderDebugData> outlines) {
+	private void renderAreas(RenderDebugContext context, LocalPlayer player, Map<UUID, RenderDebugData> outlines, float dt) {
 		outlines.values().removeIf(data -> context.time >= data.expire);
 		SelectionManager selectionManager = SelectionManager.of(player);
 		Vec3 cameraPos = Minecraft.getInstance().gameRenderer.getMainCamera().position();
@@ -292,9 +300,14 @@ public class LoquatClient {
 							TextGizmo.Style.forColorAndCentered(0xFFFFFFFF).withScale(0.72F));
 				}
 			}
+			boolean selected = selectionManager.isSelected(data.area);
 			if (data.type != DebugAreaType.HIGHLIGHT) {
-				data.type = selectionManager.isSelected(data.area) ? DebugAreaType.SELECTED : DebugAreaType.NORMAL;
+				data.type = selected ? DebugAreaType.SELECTED : DebugAreaType.NORMAL;
 			}
+			OutlineAnimation outlineAnim = outlineAnimation(data.area, selected, dt);
+			int unselectedRgb = outlineAnim.unselectedColor();
+			int selectedRgb = outlineAnim.selectedColor();
+			double inflate = BASE_INFLATE + outlineAnim.expansion();
 			if (data.type == DebugAreaType.SELECTED) {
 				data.area.getZones().forEach((name, zone) -> {
 					float alpha = 1;
@@ -318,50 +331,86 @@ public class LoquatClient {
 			}
 			if (data.type == DebugAreaType.SELECTED) {
 				AABBArea area = (AABBArea) data.area;
-				selectedForcefields.add(area);
 				float alpha = 1;
 				if (context.time() + 10 > data.expire) {
 					alpha *= (data.expire - context.time()) / 10F;
 				}
-				var color = DebugAreaType.SELECTED.color;
-				int stroke = ARGB.color((int) (alpha * 255), color.getRed(), color.getGreen(), color.getBlue());
-				emitBox(area, GizmoStyle.stroke(stroke, 1.0F));
+				int stroke = ARGB.color((int) (alpha * 255), (selectedRgb >> 16) & 0xFF, (selectedRgb >> 8) & 0xFF, selectedRgb & 0xFF);
+				emitBox(area, GizmoStyle.stroke(stroke, 1.0F), inflate);
+				selectedForcefields.add(new SelectedForcefield(area, selectedRgb, inflate));
 			} else {
+				data.colorRgb = unselectedRgb;
+				data.inflate = inflate;
 				Objects.requireNonNull(renderers.get(data.area.getType())).accept(context, data);
 			}
 		}
 	}
 
+	private OutlineAnimation outlineAnimation(Area area, boolean selected, float dt) {
+		UUID uuid = area.getUuid();
+		OutlineAnimation anim = outlineAnimations.get(uuid);
+		int unselected = AreaOutlineColors.unselected(area.getOutlineColor());
+		int selectedRgb = AreaOutlineColors.selected(area.getOutlineColor());
+		if (anim == null) {
+			anim = new OutlineAnimation(unselected, selectedRgb, selected);
+			outlineAnimations.put(uuid, anim);
+		} else {
+			anim.update(unselected, selectedRgb, selected, dt);
+		}
+		return anim;
+	}
+
 	private void renderAimAreas(long now) {
 		float seconds = now / 1000F;
 		for (AimAnimation anim : aimAnimations.values()) {
-			renderAimArea((AABBArea) anim.area, anim, seconds);
+			OutlineAnimation outlineAnim = outlineAnimations.get(anim.area.getUuid());
+			int unselectedRgb = outlineAnim != null ?
+					outlineAnim.unselectedColor() :
+					AreaOutlineColors.unselected(anim.area.getOutlineColor());
+			int selectedRgb = outlineAnim != null ?
+					outlineAnim.selectedColor() :
+					AreaOutlineColors.selected(anim.area.getOutlineColor());
+			double inflate = BASE_INFLATE + (outlineAnim != null ? outlineAnim.expansion() : 0);
+			renderAimArea((AABBArea) anim.area, anim, seconds, unselectedRgb, selectedRgb, inflate);
 		}
 	}
 
-	private static void renderAimArea(AABBArea area, AimAnimation anim, float seconds) {
+	private static void renderAimArea(
+			AABBArea area,
+			AimAnimation anim,
+			float seconds,
+			int unselectedRgb,
+			int selectedRgb,
+			double inflate) {
 		float env = smooth(anim.alpha);
 		float selected = smooth(anim.selected);
 		float pulse = 0.5F + 0.5F * (float) Math.sin(seconds * (5.0F - 0.6F * selected));
-		int red = Math.round(255 + (96 - 255) * selected);
-		int green = Math.round(188 + (255 - 188) * selected);
-		int blue = Math.round(72 + (176 - 72) * selected);
+		int red = Math.round(((unselectedRgb >> 16) & 0xFF) + (((selectedRgb >> 16) & 0xFF) - ((unselectedRgb >> 16) & 0xFF)) * selected);
+		int green = Math.round(((unselectedRgb >> 8) & 0xFF) + (((selectedRgb >> 8) & 0xFF) - ((unselectedRgb >> 8) & 0xFF)) * selected);
+		int blue = Math.round((unselectedRgb & 0xFF) + ((selectedRgb & 0xFF) - (unselectedRgb & 0xFF)) * selected);
 		float glowAlpha = env * (0.15F + 0.08F * pulse + 0.07F * selected);
 		int glowColor = ARGB.color((int) (glowAlpha * 255), red, green, blue);
-		emitBox(area, GizmoStyle.stroke(glowColor, 4.5F + 1.5F * pulse + 1.5F * selected));
+		emitBox(area, GizmoStyle.stroke(glowColor, 4.5F + 1.5F * pulse + 1.5F * selected), inflate);
 		float strokeAlpha = env * (0.86F + 0.10F * pulse + 0.04F * selected);
 		float fillAlpha = env * (0.07F + 0.03F * pulse + selected * (0.10F + 0.03F * pulse));
 		int strokeColor = ARGB.color((int) (Math.min(1F, strokeAlpha) * 255), red, green, blue);
 		int fillColor = ARGB.color((int) (Math.min(1F, fillAlpha) * 255), red, green, blue);
 		float strokeWidth = 1.7F + 0.5F * pulse + 0.8F * selected;
-		emitBox(area, GizmoStyle.strokeAndFill(strokeColor, strokeWidth, fillColor));
+		emitBox(area, GizmoStyle.strokeAndFill(strokeColor, strokeWidth, fillColor), inflate);
 	}
 
 	private static void emitBox(AABBArea area, GizmoStyle style) {
+		emitBox(area, style, BASE_INFLATE);
+	}
+
+	private static void emitBox(AABBArea area, GizmoStyle style, double inflate) {
 		if (area.getAabbs().size() == 1) {
-			Gizmos.addGizmo(new DoubleSidedCuboidGizmo(area.getAabbs().get(0).inflate(0.01), style));
-		} else {
+			Gizmos.addGizmo(new DoubleSidedCuboidGizmo(area.getAabbs().get(0).inflate(inflate), style));
+		} else if (inflate == BASE_INFLATE) {
 			Gizmos.addGizmo(UnionShellGizmo.of(area, style));
+		} else {
+			UnionShell shell = UnionShell.build(area.getAabbs().stream().map(aabb -> aabb.inflate(inflate)).toList());
+			Gizmos.addGizmo(new UnionShellGizmo(shell, style));
 		}
 	}
 
@@ -385,6 +434,7 @@ public class LoquatClient {
 		normalOutlines.clear();
 		highlightOutlines.clear();
 		aimAnimations.clear();
+		outlineAnimations.clear();
 		endAimDrag();
 		aimedArea = null;
 		lastFrameTime = -1;
@@ -408,11 +458,14 @@ public class LoquatClient {
 		public final Area area;
 		public DebugAreaType type;
 		public long expire;
+		public int colorRgb;
+		public double inflate = BASE_INFLATE;
 
 		public RenderDebugData(Area area, DebugAreaType type, long expire) {
 			this.area = area;
 			this.type = type;
 			this.expire = expire;
+			this.colorRgb = AreaOutlineColors.unselected(area.getOutlineColor());
 		}
 	}
 
@@ -426,6 +479,68 @@ public class LoquatClient {
 
 		private AimAnimation(Area area) {
 			this.area = area;
+		}
+	}
+
+	public record SelectedForcefield(AABBArea area, int color, double inflate) {
+	}
+
+	private static final class OutlineAnimation {
+		private float ur;
+		private float ug;
+		private float ub;
+		private float sr;
+		private float sg;
+		private float sb;
+		private boolean lastSelected;
+		private float pulseTime = 1F;
+
+		private OutlineAnimation(int unselected, int selected, boolean selectedState) {
+			ur = ((unselected >> 16) & 0xFF) / 255F;
+			ug = ((unselected >> 8) & 0xFF) / 255F;
+			ub = (unselected & 0xFF) / 255F;
+			sr = ((selected >> 16) & 0xFF) / 255F;
+			sg = ((selected >> 8) & 0xFF) / 255F;
+			sb = (selected & 0xFF) / 255F;
+			lastSelected = selectedState;
+		}
+
+		private void update(int unselected, int selected, boolean selectedState, float dt) {
+			if (selectedState != lastSelected) {
+				lastSelected = selectedState;
+				pulseTime = 0F;
+			}
+			if (pulseTime < 1F) {
+				pulseTime = Math.min(1F, pulseTime + dt / SELECTION_PULSE_DURATION);
+			}
+			ur = approach(ur, ((unselected >> 16) & 0xFF) / 255F, COLOR_TRANSITION_RATE, dt);
+			ug = approach(ug, ((unselected >> 8) & 0xFF) / 255F, COLOR_TRANSITION_RATE, dt);
+			ub = approach(ub, (unselected & 0xFF) / 255F, COLOR_TRANSITION_RATE, dt);
+			sr = approach(sr, ((selected >> 16) & 0xFF) / 255F, COLOR_TRANSITION_RATE, dt);
+			sg = approach(sg, ((selected >> 8) & 0xFF) / 255F, COLOR_TRANSITION_RATE, dt);
+			sb = approach(sb, (selected & 0xFF) / 255F, COLOR_TRANSITION_RATE, dt);
+		}
+
+		private int unselectedColor() {
+			return rgb(ur, ug, ub);
+		}
+
+		private int selectedColor() {
+			return rgb(sr, sg, sb);
+		}
+
+		private float expansion() {
+			if (pulseTime >= 1F) {
+				return 0F;
+			}
+			return (float) Math.sin(pulseTime * Math.PI) * SELECTION_PULSE_AMPLITUDE;
+		}
+
+		private static int rgb(float r, float g, float b) {
+			int red = Math.round(Math.max(0F, Math.min(1F, r)) * 255F);
+			int green = Math.round(Math.max(0F, Math.min(1F, g)) * 255F);
+			int blue = Math.round(Math.max(0F, Math.min(1F, b)) * 255F);
+			return (red << 16) | (green << 8) | blue;
 		}
 	}
 

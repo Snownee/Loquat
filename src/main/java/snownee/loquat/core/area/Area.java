@@ -60,6 +60,7 @@ public abstract class Area {
 			},
 			type -> LoquatRegistries.AREA.getKey(type));
 	private static final StreamCodec<ByteBuf, Optional<UUID>> UUID_STREAM_CODEC = ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC);
+	private static final StreamCodec<ByteBuf, Optional<Integer>> OUTLINE_COLOR_STREAM_CODEC = ByteBufCodecs.optional(ByteBufCodecs.INT);
 	private static final StreamCodec<ByteBuf, List<String>> TAGS_STREAM_CODEC = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list());
 	private static final StreamCodec<ByteBuf, Optional<CompoundTag>> DATA_STREAM_CODEC = ByteBufCodecs.OPTIONAL_COMPOUND_TAG;
 	private static final StreamCodec<ByteBuf, Map<String, Zone>> ZONES_STREAM_CODEC = new StreamCodec<>() {
@@ -89,6 +90,7 @@ public abstract class Area {
 			Area.Type<?> type = TYPE_STREAM_CODEC.decode(buf);
 			Area area = decodeTyped(type, buf);
 			UUID_STREAM_CODEC.decode(buf).ifPresent(area::setUuid);
+			OUTLINE_COLOR_STREAM_CODEC.decode(buf).ifPresent(area::setOutlineColor);
 			area.getTags().addAll(TAGS_STREAM_CODEC.decode(buf));
 			area.getZones().putAll(ZONES_STREAM_CODEC.decode(buf));
 			DATA_STREAM_CODEC.decode(buf).ifPresent(area::setAttachedData);
@@ -100,6 +102,7 @@ public abstract class Area {
 			TYPE_STREAM_CODEC.encode(buf, area.getType());
 			encodeTyped(area, buf);
 			UUID_STREAM_CODEC.encode(buf, Optional.ofNullable(area.getUuid()));
+			OUTLINE_COLOR_STREAM_CODEC.encode(buf, Optional.ofNullable(area.getOutlineColor()));
 			TAGS_STREAM_CODEC.encode(buf, List.copyOf(area.getTags()));
 			ZONES_STREAM_CODEC.encode(buf, area.getZones());
 			DATA_STREAM_CODEC.encode(buf, Optional.ofNullable(area.getAttachedData()).filter($ -> !$.isEmpty()));
@@ -118,6 +121,10 @@ public abstract class Area {
 	@Setter
 	@Nullable
 	private CompoundTag attachedData;
+	@Getter
+	@Setter
+	@Nullable
+	private Integer outlineColor;
 
 	@SuppressWarnings({"rawtypes", "unchecked"})
 	private static void encodeTyped(Area area, RegistryFriendlyByteBuf buf) {
@@ -131,6 +138,7 @@ public abstract class Area {
 
 	private static Area attachMetadata(Metadata metadata, Area area) {
 		metadata.uuid().ifPresent(area::setUuid);
+		metadata.outlineColor().ifPresent(area::setOutlineColor);
 		metadata.tags().ifPresent(tags -> area.getTags().addAll(tags));
 		metadata.zones().ifPresent(zones -> area.getZones().putAll(zones));
 		metadata.data().ifPresent(area::setAttachedData);
@@ -140,6 +148,7 @@ public abstract class Area {
 	private static Metadata metadataOf(Area area) {
 		return new Metadata(
 				Optional.ofNullable(area.getUuid()),
+				Optional.ofNullable(area.getOutlineColor()),
 				area.getTags().isEmpty() ? Optional.empty() : Optional.of(List.copyOf(area.getTags())),
 				area.getZones().isEmpty() ? Optional.empty() : Optional.of(Map.copyOf(area.getZones())),
 				area.getAttachedData() == null || area.getAttachedData().isEmpty() ? Optional.empty() : Optional.of(area.getAttachedData()));
@@ -147,11 +156,13 @@ public abstract class Area {
 
 	private record Metadata(
 			Optional<UUID> uuid,
+			Optional<Integer> outlineColor,
 			Optional<List<String>> tags,
 			Optional<Map<String, Zone>> zones,
 			Optional<CompoundTag> data) {
 		private static final MapCodec<Metadata> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
 				UUIDUtil.CODEC.optionalFieldOf("UUID").forGetter(Metadata::uuid),
+				Codec.INT.optionalFieldOf("OutlineColor").forGetter(Metadata::outlineColor),
 				Codec.STRING.listOf().optionalFieldOf("Tags").forGetter(Metadata::tags),
 				Codec.unboundedMap(Codec.STRING, Zone.CODEC).optionalFieldOf("Zones").forGetter(Metadata::zones),
 				CompoundTag.CODEC.optionalFieldOf("Data").forGetter(Metadata::data)

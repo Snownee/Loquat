@@ -1,5 +1,7 @@
 package snownee.loquat.client;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
@@ -11,6 +13,7 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -27,26 +30,30 @@ import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 import net.minecraft.world.phys.Vec3;
+import snownee.loquat.client.LoquatClient.SelectedForcefield;
 import snownee.loquat.core.area.AABBArea;
 
 public class ForcefieldRenderer {
 	private static final Identifier FORCEFIELD_LOCATION = Identifier.withDefaultNamespace("textures/misc/forcefield.png");
-	private static final float TINT_R = 140F / 255F;
-	private static final float TINT_G = 1F;
-	private static final float TINT_B = 180F / 255F;
+	private static final double BASE_INFLATE = 0.01;
 	private static final float ALPHA = 0.35F;
 	private static final long ANIMATION_CYCLE_MS = 6000L;
 	private static final Map<AABBArea, UnionShell> SHELL_CACHE = new WeakHashMap<>();
 	private static final RenderSystem.AutoStorageIndexBuffer INDICES = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
 	private static GpuBuffer vertexBuffer;
 	private static int quadCount;
-	private static List<AABBArea> lastAreas = List.of();
+	private static List<GeometryKey> lastGeometry = List.of();
+	private static List<Range> ranges = List.of();
 
 	public static void render() {
-		List<AABBArea> areas = LoquatClient.get().getSelectedForcefields();
-		if (!areas.equals(lastAreas)) {
-			lastAreas = List.copyOf(areas);
-			rebuild(lastAreas);
+		List<SelectedForcefield> selected = LoquatClient.get().getSelectedForcefields();
+		List<GeometryKey> geometry = new ArrayList<>(selected.size());
+		for (SelectedForcefield area : selected) {
+			geometry.add(new GeometryKey(area.area(), area.inflate()));
+		}
+		if (!geometry.equals(lastGeometry)) {
+			lastGeometry = List.copyOf(geometry);
+			rebuild(selected);
 		}
 		if (quadCount == 0) {
 			return;
@@ -66,14 +73,28 @@ public class ForcefieldRenderer {
 			colorTexture = mainTarget.getColorTextureView();
 			depthTexture = mainTarget.getDepthTextureView();
 		}
+		Map<Integer, List<Range>> byColor = new LinkedHashMap<>();
+		for (int i = 0; i < selected.size(); i++) {
+			byColor.computeIfAbsent(selected.get(i).color(), $ -> new ArrayList<>()).add(ranges.get(i));
+		}
 		int indexCount = quadCount * 6;
 		GpuBuffer indexBuffer = INDICES.getBuffer(indexCount);
 		float time = (Util.getMillis() % ANIMATION_CYCLE_MS) / (float) ANIMATION_CYCLE_MS;
-		var transforms = RenderSystem.getDynamicUniforms().writeTransform(
-				RenderSystem.getModelViewMatrix(),
-				new Vector4f(TINT_R, TINT_G, TINT_B, ALPHA),
-				new Vector3f((float) -cameraPos.x, (float) -cameraPos.y, (float) -cameraPos.z),
-				new Matrix4f().translation(time, time, 0));
+		Matrix4f animationMatrix = new Matrix4f().translation(time, time, 0);
+		Vector3f offset = new Vector3f((float) -cameraPos.x, (float) -cameraPos.y, (float) -cameraPos.z);
+		List<ColorBatch> batches = new ArrayList<>(byColor.size());
+		for (Map.Entry<Integer, List<Range>> entry : byColor.entrySet()) {
+			int rgb = entry.getKey();
+			int red = (rgb >> 16) & 0xFF;
+			int green = (rgb >> 8) & 0xFF;
+			int blue = rgb & 0xFF;
+			GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(
+					RenderSystem.getModelViewMatrix(),
+					new Vector4f(red / 255F, green / 255F, blue / 255F, ALPHA),
+					offset,
+					animationMatrix);
+			batches.add(new ColorBatch(transforms, entry.getValue()));
+		}
 		try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
 				() -> "Loquat selected area forcefield",
 				colorTexture,
@@ -82,39 +103,61 @@ public class ForcefieldRenderer {
 				OptionalDouble.empty())) {
 			renderPass.setPipeline(RenderPipelines.WORLD_BORDER);
 			RenderSystem.bindDefaultUniforms(renderPass);
-			renderPass.setUniform("DynamicTransforms", transforms);
 			renderPass.setIndexBuffer(indexBuffer, INDICES.type());
 			renderPass.bindTexture("Sampler0", texture.getTextureView(), texture.getSampler());
 			renderPass.setVertexBuffer(0, vertexBuffer);
-			renderPass.drawMultipleIndexed(
-					List.of(new RenderPass.Draw<>(0, vertexBuffer, indexBuffer, INDICES.type(), 0, indexCount, 0)),
-					null,
-					null,
-					List.of(),
-					null);
+			for (ColorBatch batch : batches) {
+				renderPass.setUniform("DynamicTransforms", batch.transforms());
+				List<RenderPass.Draw<Object>> draws = new ArrayList<>(batch.ranges().size());
+				for (Range range : batch.ranges()) {
+					if (range.indexCount() > 0) {
+						draws.add(new RenderPass.Draw<>(
+								0,
+								vertexBuffer,
+								indexBuffer,
+								INDICES.type(),
+								range.firstIndex(),
+								range.indexCount(),
+								0));
+					}
+				}
+				if (!draws.isEmpty()) {
+					renderPass.drawMultipleIndexed(draws, null, null, List.of(), null);
+				}
+			}
 		}
 	}
 
-	private static void rebuild(List<AABBArea> areas) {
-		if (areas.isEmpty()) {
+	private static void rebuild(List<SelectedForcefield> selected) {
+		if (selected.isEmpty()) {
 			quadCount = 0;
+			ranges = List.of();
 			return;
 		}
+		List<UnionShell> shells = new ArrayList<>(selected.size());
 		int faceCount = 0;
-		for (AABBArea area : areas) {
-			faceCount += shellOf(area).faces().size();
+		for (SelectedForcefield area : selected) {
+			UnionShell shell = shellOf(area.area(), area.inflate());
+			shells.add(shell);
+			faceCount += shell.faces().size();
 		}
 		if (faceCount == 0) {
 			quadCount = 0;
+			ranges = List.of();
 			return;
 		}
+		List<Range> newRanges = new ArrayList<>(selected.size());
 		int vertexSize = DefaultVertexFormat.POSITION_TEX.getVertexSize();
 		try (ByteBufferBuilder byteBuffer = ByteBufferBuilder.exactlySized(faceCount * 4 * vertexSize)) {
 			BufferBuilder builder = new BufferBuilder(byteBuffer, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-			for (AABBArea area : areas) {
-				for (UnionShell.Face face : shellOf(area).faces()) {
+			int faceIndex = 0;
+			for (UnionShell shell : shells) {
+				int start = faceIndex;
+				for (UnionShell.Face face : shell.faces()) {
 					addFace(builder, face);
+					faceIndex++;
 				}
+				newRanges.add(new Range(start * 6, (faceIndex - start) * 6));
 			}
 			try (MeshData mesh = builder.buildOrThrow()) {
 				long required = mesh.vertexBuffer().remaining();
@@ -132,14 +175,18 @@ public class ForcefieldRenderer {
 			}
 		}
 		quadCount = faceCount;
+		ranges = newRanges;
 	}
 
-	private static UnionShell shellOf(AABBArea area) {
-		synchronized (SHELL_CACHE) {
-			return SHELL_CACHE.computeIfAbsent(
-					area,
-					$ -> UnionShell.build(area.getAabbs().stream().map(aabb -> aabb.inflate(0.01)).toList()));
+	private static UnionShell shellOf(AABBArea area, double inflate) {
+		if (inflate == BASE_INFLATE) {
+			synchronized (SHELL_CACHE) {
+				return SHELL_CACHE.computeIfAbsent(
+						area,
+						$ -> UnionShell.build(area.getAabbs().stream().map(aabb -> aabb.inflate(inflate)).toList()));
+			}
 		}
+		return UnionShell.build(area.getAabbs().stream().map(aabb -> aabb.inflate(inflate)).toList());
 	}
 
 	private static void addFace(BufferBuilder builder, UnionShell.Face face) {
@@ -168,6 +215,14 @@ public class ForcefieldRenderer {
 			}
 		}
 		builder.addVertex((float) pos.x, (float) pos.y, (float) pos.z).setUv(u, v);
+	}
 
+	private record GeometryKey(AABBArea area, double inflate) {
+	}
+
+	private record Range(int firstIndex, int indexCount) {
+	}
+
+	private record ColorBatch(GpuBufferSlice transforms, List<Range> ranges) {
 	}
 }

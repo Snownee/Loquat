@@ -56,6 +56,7 @@ public class LoquatCommand {
 				.then(ZoneCommand.register())
 				.then(ReplaceCommand.register())
 				.then(TagCommand.register())
+				.then(ColorCommand.register())
 				.then(EmptyCommand.register())
 				.then(PlaceCommand.register())
 				.then(RestrictCommand.register())

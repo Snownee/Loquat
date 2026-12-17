@@ -12,6 +12,8 @@
 	"loquat.command.outline.success": "轮廓模式：%s",
 	"loquat.command.restrict.success": " %s个权限已影响",
 	"loquat.command.tag.success": "%s个区域已影响",
+	"loquat.command.color.success": "%s个区域的轮廓颜色已更新",
+	"loquat.command.invalidColor": "无效的颜色，请使用 #RRGGBB、rgb(r,g,b) 或 default",
 	"loquat.command.empty.success": "%s个区域已清空",
 	"loquat.command.place.success": "%s个区域已放置",
 	"loquat.command.list.total": "找到%s个附近区域",
