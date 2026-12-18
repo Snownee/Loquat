@@ -2,6 +2,8 @@ package snownee.loquat.client.gui;
 
 import java.util.function.IntPredicate;
 
+import net.minecraft.client.gui.Font;
+
 /**
  * Small single-line text input model used by the workbench's search fields and forms.
  * The cursor lives at the end by default; backspace/delete/caret movement, Ctrl+A and Ctrl+V are supported
@@ -159,6 +161,45 @@ final class TextInput {
 		if (!value.isEmpty()) {
 			selectAll = true;
 		}
+	}
+
+	int visibleStart(Font font, float maxWidth) {
+		int cursorPos = selectAll ? value.length() : cursor;
+		int start = 0;
+		if (font.width(value) > maxWidth) {
+			while (start < cursorPos) {
+				int next = value.offsetByCodePoints(start, 1);
+				if (font.width(value.substring(next, cursorPos)) <= maxWidth - 2F) {
+					start = next;
+				} else {
+					break;
+				}
+			}
+		}
+		return start;
+	}
+
+	void moveCursorFromClick(Font font, float clickX, float maxWidth) {
+		selectAll = false;
+		if (value.isEmpty()) {
+			cursor = 0;
+			return;
+		}
+		int start = visibleStart(font, maxWidth);
+		String visible = font.plainSubstrByWidth(value.substring(start), Math.max(0, Math.round(maxWidth)));
+		float target = Math.max(0F, clickX);
+		int index = 0;
+		int width = 0;
+		while (index < visible.length()) {
+			int next = visible.offsetByCodePoints(index, 1);
+			int nextWidth = font.width(visible.substring(0, next));
+			if (target < (width + nextWidth) / 2F) {
+				break;
+			}
+			index = next;
+			width = nextWidth;
+		}
+		cursor = start + index;
 	}
 
 	boolean paste(String clipboard) {

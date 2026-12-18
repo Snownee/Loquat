@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -188,11 +189,17 @@ public final class AreaGuiScreen extends Screen {
 	private float leftAnimTo;
 	private long leftAnimStart;
 	private float leftTarget;
+	private float leftPageProgress = 1F;
+	private float leftPageDir = 1F;
+	private long leftPageStart;
+	private float introProgress;
 
 	@Nullable
 	private OpKind formKind;
 	@Nullable
 	private OpKind confirmKind;
+	@Nullable
+	private OpKind confirmFormKind;
 	private boolean scopeAll;
 	private List<UUID> explicitScope = List.of();
 	private boolean paletteScopeAll;
@@ -204,6 +211,8 @@ public final class AreaGuiScreen extends Screen {
 	private float pendingRightScroll = Float.NaN;
 	private float pendingLeftScroll = Float.NaN;
 	private double animClock;
+	private double lastMouseX = -1.0;
+	private double lastMouseY = -1.0;
 
 	private final TextInput searchInput = new TextInput(64, TextInput::plainChar);
 	private final TextInput paletteSearch = new TextInput(48, TextInput::plainChar);
@@ -223,10 +232,7 @@ public final class AreaGuiScreen extends Screen {
 
 	@Nullable
 	private Component errorBanner;
-	@Nullable
-	private Component toastText;
-	private boolean toastError;
-	private long toastStart;
+	private final AreaGuiToasts toasts = new AreaGuiToasts();
 
 	// ---- Per-frame render context ----------------------------------------------------------------
 	@Nullable
@@ -245,6 +251,8 @@ public final class AreaGuiScreen extends Screen {
 	private final List<Hot> hits = new ArrayList<>();
 	private final List<Hot> focusables = new ArrayList<>();
 	private final Map<String, Float> hoverAmounts = new HashMap<>();
+	private final Map<String, Float> toggleAmounts = new HashMap<>();
+	private final Map<String, Long> pressStarts = new HashMap<>();
 	private final Map<String, ScrollState> scrolls = new HashMap<>();
 	@Nullable
 	private String focusedId;
@@ -254,6 +262,7 @@ public final class AreaGuiScreen extends Screen {
 	private ScrollState scrollDrag;
 	private float scrollDragGrab;
 	private boolean keyboardFocusVisible;
+	private long caretResetAt;
 	@Nullable
 	private Runnable enterAction;
 	@Nullable
@@ -382,7 +391,10 @@ public final class AreaGuiScreen extends Screen {
 		hits.clear();
 		focusables.clear();
 		hoverAmounts.clear();
+		toggleAmounts.clear();
+		pressStarts.clear();
 		scrolls.clear();
+		toasts.clear();
 		AreaGuiPreview.clear();
 		lastPreviewState = null;
 		lastPreviewFocus = null;
@@ -408,6 +420,7 @@ public final class AreaGuiScreen extends Screen {
 		if (state == null) {
 			return;
 		}
+		restorePointerPosition();
 		pendingRightScroll = uiState.rightScroll;
 		if (uiState.rootMode == AreaGuiUiState.RootMode.DETAILS) {
 			UUID uuid = null;
@@ -436,7 +449,12 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void saveUiState() {
+		if (lastMouseX >= 0.0 && lastMouseY >= 0.0) {
+			uiState.mouseX = lastMouseX;
+			uiState.mouseY = lastMouseY;
+		}
 		if (state == null) {
+			uiState.save();
 			return;
 		}
 		AreaGuiUiState.RootMode root = AreaGuiUiState.RootMode.NONE;
@@ -472,6 +490,19 @@ public final class AreaGuiScreen extends Screen {
 		uiState.save();
 	}
 
+	private void restorePointerPosition() {
+		if (uiState.mouseX < 0.0 || uiState.mouseY < 0.0) {
+			return;
+		}
+		Minecraft minecraft = Minecraft.getInstance();
+		var window = minecraft.getWindow();
+		double guiX = Math.max(0.0, Math.min(width, uiState.mouseX));
+		double guiY = Math.max(0.0, Math.min(height, uiState.mouseY));
+		double screenX = guiX * window.getScreenWidth() / (double) window.getGuiScaledWidth();
+		double screenY = guiY * window.getScreenHeight() / (double) window.getGuiScaledHeight();
+		GLFW.glfwSetCursorPos(window.handle(), screenX, screenY);
+	}
+
 	void onActionResult(AreaGuiAction action, AreaGuiResult result, AreaGuiState newState) {
 		if (closed) {
 			return;
@@ -488,11 +519,16 @@ public final class AreaGuiScreen extends Screen {
 				tagInput.clear();
 			}
 			if (leftMode == LeftMode.CONFIRM) {
-				if (confirmKind == OpKind.PLACE || confirmKind == OpKind.SPAWN) {
+				if (confirmFormKind != null) {
+					formKind = confirmFormKind;
+					confirmFormKind = null;
 					transitionLeft(LeftMode.FORM);
 					activeInput = null;
 					focusedId = null;
 					resetScroll("left");
+					if (formKind == OpKind.RESTRICTIONS) {
+						lastRestrictionTarget = null; // reload the toggles from the fresh snapshot
+					}
 				} else if (focusedArea != null) {
 					transitionLeft(LeftMode.DETAILS);
 					activeInput = null;
@@ -664,8 +700,9 @@ public final class AreaGuiScreen extends Screen {
 				}
 			}
 			case CONFIRM -> {
-				if (confirmKind == OpKind.PLACE || confirmKind == OpKind.SPAWN) {
-					formKind = confirmKind;
+				if (confirmFormKind != null) {
+					formKind = confirmFormKind;
+					confirmFormKind = null;
 					transitionLeft(LeftMode.FORM);
 					focusedId = null;
 					resetScroll("left");
@@ -683,8 +720,18 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void transitionLeft(LeftMode mode) {
+		LeftMode previous = leftMode;
 		if (mode != LeftMode.NONE) {
+			if (previous != LeftMode.NONE) {
+				leftPageProgress = 0F;
+				leftPageStart = now;
+				leftPageDir = pageOrder(mode) >= pageOrder(previous) ? 1F : -1F;
+			} else {
+				leftPageProgress = 1F;
+			}
 			leftDrawMode = mode;
+		} else {
+			leftPageProgress = 1F;
 		}
 		leftMode = mode;
 		float target = mode != LeftMode.NONE ? 1F : 0F;
@@ -694,6 +741,14 @@ public final class AreaGuiScreen extends Screen {
 			leftAnimStart = now;
 			leftTarget = target;
 		}
+	}
+
+	private static int pageOrder(LeftMode mode) {
+		return switch (mode) {
+			case FORM -> 2;
+			case CONFIRM -> 3;
+			default -> 1;
+		};
 	}
 
 	private void updateLeftProgress(long frameNow) {
@@ -715,6 +770,24 @@ public final class AreaGuiScreen extends Screen {
 		}
 		leftProgress = leftAnimFrom + (leftAnimTo - leftAnimFrom) * GuiDraw.easeOutCubic(t);
 		leftProgress = Math.max(0F, Math.min(1F, leftProgress));
+	}
+
+	private void updateLeftPage(long frameNow) {
+		if (LoquatClientConfig.reducedMotion || leftPageProgress >= 1F) {
+			leftPageProgress = 1F;
+			return;
+		}
+		float t = clamp((frameNow - leftPageStart) / (float) AreaGuiTheme.MOTION_NORMAL, 0F, 1F);
+		leftPageProgress = GuiDraw.easeOutCubic(t);
+	}
+
+	private void updateIntroProgress(long frameNow) {
+		if (LoquatClientConfig.reducedMotion) {
+			introProgress = 1F;
+			return;
+		}
+		float t = clamp(frameNow / (float) AreaGuiTheme.MOTION_SLOW, 0F, 1F);
+		introProgress = GuiDraw.easeOutCubic(t);
 	}
 
 	private void openForm(OpKind op) {
@@ -792,6 +865,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private void openConfirmFromPalette(OpKind op) {
 		confirmKind = op;
+		confirmFormKind = null;
 		transitionLeft(LeftMode.CONFIRM);
 		activeInput = null;
 		errorBanner = null;
@@ -801,6 +875,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private void openConfirmFromForm(OpKind op) {
 		confirmKind = op;
+		confirmFormKind = formKind;
 		transitionLeft(LeftMode.CONFIRM);
 		activeInput = null;
 		errorBanner = null;
@@ -811,7 +886,7 @@ public final class AreaGuiScreen extends Screen {
 	private void openPaletteAction(OpKind op) {
 		switch (op) {
 			case COLOR, TAGS, PLACE, RESTRICTIONS, SPAWN -> openForm(op);
-			case EMPTY, DELETE, CLEAR_EVENTS, CLEAR_RESTRICTIONS -> openConfirmFromPalette(op);
+			case EMPTY, DELETE, CLEAR_EVENTS -> openConfirmFromPalette(op);
 			default -> {
 			}
 		}
@@ -825,7 +900,7 @@ public final class AreaGuiScreen extends Screen {
 		explicitScope = List.of(focusedArea);
 		switch (op) {
 			case COLOR, TAGS, PLACE, RESTRICTIONS, SPAWN -> openForm(op);
-			case EMPTY, DELETE, CLEAR_EVENTS, CLEAR_RESTRICTIONS -> openConfirmFromPalette(op);
+			case EMPTY, DELETE, CLEAR_EVENTS -> openConfirmFromPalette(op);
 			default -> {
 			}
 		}
@@ -833,6 +908,10 @@ public final class AreaGuiScreen extends Screen {
 
 	private static boolean confirmDanger(OpKind op) {
 		return op == OpKind.DELETE || op == OpKind.EMPTY;
+	}
+
+	private static boolean isRootAction(OpKind op) {
+		return op != OpKind.CLEAR_RESTRICTIONS;
 	}
 
 	// ---- Actions ---------------------------------------------------------------------------------
@@ -965,9 +1044,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void showToast(Component message, boolean error) {
-		toastText = message;
-		toastError = error;
-		toastStart = now;
+		toasts.push(message, error, now);
 	}
 
 	@Nullable
@@ -1173,6 +1250,8 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return false;
 		}
+		lastMouseX = event.x();
+		lastMouseY = event.y();
 		keyboardFocusVisible = false;
 		if (event.button() != 0) {
 			return true;
@@ -1203,11 +1282,14 @@ public final class AreaGuiScreen extends Screen {
 				if (hot.action != null) {
 					focusedId = hot.focusable ? hot.id : focusedId;
 					activeInput = hot.input;
+					flashPress(hot.id);
 					playClick();
 					hot.action.run();
 				} else if (hot.input != null) {
 					focusedId = hot.id;
 					activeInput = hot.input;
+					hot.input.moveCursorFromClick(font, (float) (px - (hot.x + 8F)), Math.max(8F, hot.w - 16F));
+					caretResetAt = now;
 					playClick();
 				}
 			} else {
@@ -1221,7 +1303,12 @@ public final class AreaGuiScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-		if (closed || scrollDrag == null) {
+		if (closed) {
+			return false;
+		}
+		lastMouseX = event.x();
+		lastMouseY = event.y();
+		if (scrollDrag == null) {
 			return false;
 		}
 		ScrollState bar = scrollDrag;
@@ -1237,6 +1324,10 @@ public final class AreaGuiScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
+		if (!closed) {
+			lastMouseX = event.x();
+			lastMouseY = event.y();
+		}
 		if (scrollDrag == null) {
 			return false;
 		}
@@ -1261,6 +1352,8 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return false;
 		}
+		lastMouseX = x;
+		lastMouseY = y;
 		float delta = (float) -scrollY * 28F;
 		if (leftMode != LeftMode.NONE && leftProgress > 0.05F && x >= leftX && x < leftX + leftW && y >= leftY && y < leftY + leftH) {
 			ScrollState st = scroll("left");
@@ -1296,6 +1389,9 @@ public final class AreaGuiScreen extends Screen {
 		Hot hot = focusables.get(next);
 		focusedId = hot.id;
 		activeInput = hot.input;
+		if (hot.input != null) {
+			caretResetAt = now;
+		}
 	}
 
 	private boolean activateFocused() {
@@ -1315,10 +1411,12 @@ public final class AreaGuiScreen extends Screen {
 		}
 		if (target.input != null) {
 			activeInput = target.input;
+			caretResetAt = now;
 			return true;
 		}
 		if (target.action != null) {
 			activeInput = null;
+			flashPress(target.id);
 			playClick();
 			target.action.run();
 			return true;
@@ -1392,6 +1490,8 @@ public final class AreaGuiScreen extends Screen {
 		animClock += dt * 1000.0;
 		now = Math.round(animClock);
 		updateLeftProgress(now);
+		updateLeftPage(now);
+		updateIntroProgress(now);
 		updateScrollOffsets();
 		layout();
 		hits.clear();
@@ -1430,6 +1530,8 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return;
 		}
+		lastMouseX = mouseX;
+		lastMouseY = mouseY;
 		renderFrameSetup(graphics, mouseX, mouseY);
 		renderRightPanel();
 		if (leftMode != LeftMode.NONE || leftProgress > 0.002F) {
@@ -1437,6 +1539,7 @@ public final class AreaGuiScreen extends Screen {
 		}
 		layerAlpha = 1F;
 		suppressHits = false;
+		toasts.render(graphics, font, width, now, dt);
 		syncPreview();
 		drawTooltip();
 	}
@@ -1469,20 +1572,21 @@ public final class AreaGuiScreen extends Screen {
 		GuiDraw.fillRounded(g, x, y, Math.round(w), Math.round(h), radius, a(color));
 	}
 
-	private void bordered(float x, float y, float w, float h, float radius, int fill, int border) {
-		if (w <= 0F || h <= 0F) {
-			return;
-		}
-		GuiDraw.fillRounded(g, x, y, Math.round(w), Math.round(h), radius, a(border));
-		GuiDraw.fillRounded(g, x + 1F, y + 1F, Math.round(w) - 2, Math.round(h) - 2, Math.max(0F, radius - 1F), a(fill));
-	}
-
 	private void insetBox(float x, float y, float w, float h, int fill) {
-		bordered(x, y, w, h, AreaGuiTheme.CARD_RADIUS, fill, AreaGuiTheme.BORDER);
+		box(x, y, w, h, AreaGuiTheme.CARD_RADIUS, fill);
 	}
 
-	private void hline(float x, float y, float w, int color) {
-		g.fill(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y) + 1, a(color));
+	private void elevation(float x, float y, float w, float h, float radius, float strength) {
+		for (int spread = 4; spread >= 1; spread--) {
+			float offsetY = 1.5F + spread * 0.65F;
+			box(
+					x - spread,
+					y - spread + offsetY,
+					w + spread * 2F,
+					h + spread * 2F,
+					radius + spread,
+					GuiDraw.withAlpha(AreaGuiTheme.SHADOW, 0.055F * strength));
+		}
 	}
 
 	private float[] clip(float x0, float y0, float x1, float y1) {
@@ -1540,7 +1644,7 @@ public final class AreaGuiScreen extends Screen {
 		boolean over = enabled && mx >= x && mx < x + w && my >= y && my < y + h && mx >= clipX0 && mx < clipX1 && my >= clipY0 && my < clipY1;
 		float target = over ? 1F : 0F;
 		float current = hoverAmounts.getOrDefault(id, 0F);
-		float next = LoquatClientConfig.reducedMotion ? target : GuiDraw.approach(current, target, 16F, dt);
+		float next = LoquatClientConfig.reducedMotion ? target : GuiDraw.approach(current, target, 18F, dt);
 		if (next <= 0.002F) {
 			hoverAmounts.remove(id);
 			next = 0F;
@@ -1548,6 +1652,50 @@ public final class AreaGuiScreen extends Screen {
 			hoverAmounts.put(id, next);
 		}
 		return next;
+	}
+
+	/**
+	 * Animates toggle-like state (active icon buttons, switches, selections) between off and on. The first call
+	 * snaps to the initial state so restoring a session never plays a fake activation; later changes ease in.
+	 */
+	private float toggle(String id, boolean on) {
+		float target = on ? 1F : 0F;
+		float current = toggleAmounts.getOrDefault(id, target);
+		if (LoquatClientConfig.reducedMotion) {
+			toggleAmounts.put(id, target);
+			return target;
+		}
+		float next = GuiDraw.approach(current, target, 18F, dt);
+		if (Math.abs(next - target) < 0.002F) {
+			toggleAmounts.put(id, target);
+			return target;
+		}
+		toggleAmounts.put(id, next);
+		return next;
+	}
+
+	private void flashPress(String id) {
+		if (!LoquatClientConfig.reducedMotion) {
+			pressStarts.put(id, now);
+		}
+	}
+
+	private float press(String id) {
+		Long start = pressStarts.get(id);
+		if (start == null) {
+			return 0F;
+		}
+		if (LoquatClientConfig.reducedMotion) {
+			pressStarts.remove(id);
+			return 0F;
+		}
+		long elapsed = now - start;
+		if (elapsed >= AreaGuiTheme.MOTION_FAST) {
+			pressStarts.remove(id);
+			return 0F;
+		}
+		float t = clamp(elapsed / (float) AreaGuiTheme.MOTION_FAST, 0F, 1F);
+		return 1F - GuiDraw.easeOutCubic(t);
 	}
 
 	private boolean isFocused(String id) {
@@ -1573,6 +1721,14 @@ public final class AreaGuiScreen extends Screen {
 		GuiDraw.text(g, font, value, Math.round(x), Math.round(y), a(color));
 	}
 
+	private void textBold(String value, float x, float y, int color) {
+		GuiDraw.text(g, font, "§l" + value, Math.round(x), Math.round(y), a(color));
+	}
+
+	private void sectionLabel(String value, float x, float y) {
+		textBold(value, x, y, AreaGuiTheme.TEXT_SECONDARY);
+	}
+
 	private void textCentered(String value, float centerX, float y, int color) {
 		GuiDraw.text(g, font, value, Math.round(centerX - font.width(value) / 2F), Math.round(y), a(color));
 	}
@@ -1583,6 +1739,16 @@ public final class AreaGuiScreen extends Screen {
 
 	private void textTrunc(String value, float x, float y, float maxWidth, int color) {
 		GuiDraw.text(g, font, GuiDraw.truncate(font, value, Math.max(0, Math.round(maxWidth))), Math.round(x), Math.round(y), a(color));
+	}
+
+	private void textTruncBold(String value, float x, float y, float maxWidth, int color) {
+		GuiDraw.text(
+				g,
+				font,
+				"§l" + GuiDraw.truncateBold(font, value, Math.max(0, Math.round(maxWidth))),
+				Math.round(x),
+				Math.round(y),
+				a(color));
 	}
 
 	private void icon(UiIcon icon, float x, float y, int color) {
@@ -1644,14 +1810,14 @@ public final class AreaGuiScreen extends Screen {
 		float centerX = x + w / 2F;
 		boolean hot = scrollDrag == st
 				|| (mx >= centerX - hitW / 2F && mx < centerX + hitW / 2F && my >= y && my < y + h);
-		box(x, y, w, h, w / 2F, hot ? GuiDraw.withAlpha(AreaGuiTheme.TEXT_MUTED, 0.28F) : AreaGuiTheme.DIVIDER);
+		box(x, y, w, h, w / 2F, hot ? GuiDraw.withAlpha(AreaGuiTheme.TEXT_MUTED, 0.28F) : AreaGuiTheme.SCROLL_TRACK);
 		box(
 				x,
 				thumbY,
 				w,
 				thumbH,
 				w / 2F,
-				GuiDraw.withAlpha(hot ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_MUTED, hot ? 0.9F : 0.65F));
+				GuiDraw.withAlpha(hot ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_MUTED, hot ? 0.9F : 0.7F));
 	}
 
 	private void updateScroll(ScrollState st, float contentHeight, float viewportHeight) {
@@ -1680,43 +1846,48 @@ public final class AreaGuiScreen extends Screen {
 			@Nullable Runnable action
 	) {
 		float hover = hover(id, x, y, w, h, enabled);
+		float pressed = press(id);
 		int bg;
-		int border;
 		int fg;
+		int leadColor;
+		int trailingColor;
 		if (!enabled) {
 			if (style == STYLE_PRIMARY) {
-				bg = GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.ACCENT, 0.08F);
-				border = GuiDraw.withAlpha(AreaGuiTheme.ACCENT_BORDER, 0.35F);
+				bg = GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.ACCENT, 0.16F);
 			} else if (style == STYLE_DANGER) {
-				bg = GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.DANGER, 0.12F);
-				border = GuiDraw.withAlpha(AreaGuiTheme.DANGER_BORDER, 0.4F);
+				bg = GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.DANGER, 0.10F);
 			} else {
 				bg = AreaGuiTheme.CONTROL_DISABLED;
-				border = AreaGuiTheme.BORDER;
 			}
 			fg = AreaGuiTheme.TEXT_DISABLED;
+			leadColor = AreaGuiTheme.TEXT_DISABLED;
+			trailingColor = AreaGuiTheme.TEXT_DISABLED;
 		} else if (style == STYLE_PRIMARY) {
-			bg = GuiDraw.mix(
-					GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.ACCENT, 0.22F),
-					GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.ACCENT, 0.32F),
-					hover);
-			border = GuiDraw.mix(AreaGuiTheme.ACCENT_BORDER, AreaGuiTheme.FOCUS_RING, hover);
-			fg = AreaGuiTheme.TEXT;
+			bg = GuiDraw.mix(AreaGuiTheme.ACCENT, AreaGuiTheme.WHITE, hover * 0.35F);
+			fg = AreaGuiTheme.TEXT_ON_ACCENT;
+			leadColor = AreaGuiTheme.TEXT_ON_ACCENT;
+			trailingColor = GuiDraw.withAlpha(AreaGuiTheme.TEXT_ON_ACCENT, 0.62F);
 		} else if (style == STYLE_DANGER) {
 			bg = GuiDraw.mix(
-					GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.DANGER, 0.28F),
-					GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.DANGER, 0.42F),
+					GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.DANGER, 0.24F),
+					GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.DANGER, 0.38F),
 					hover);
-			border = GuiDraw.mix(AreaGuiTheme.DANGER_BORDER, AreaGuiTheme.DANGER, hover);
-			fg = AreaGuiTheme.TEXT;
+			fg = GuiDraw.mix(AreaGuiTheme.TEXT, AreaGuiTheme.DANGER, 0.28F);
+			leadColor = AreaGuiTheme.DANGER;
+			trailingColor = AreaGuiTheme.TEXT_SECONDARY;
 		} else {
 			bg = GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, hover);
-			border = GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.BORDER_STRONG, hover);
 			fg = GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.TEXT, hover);
+			leadColor = fg;
+			trailingColor = GuiDraw.mix(AreaGuiTheme.TEXT_MUTED, AreaGuiTheme.TEXT_SECONDARY, hover);
 		}
-		bordered(x, y, w, h, AreaGuiTheme.CONTROL_RADIUS, bg, border);
+		if (pressed > 0F && enabled) {
+			float mix = style == STYLE_PRIMARY ? pressed * 0.30F : pressed * 0.55F;
+			bg = GuiDraw.mix(bg, AreaGuiTheme.CONTROL_PRESSED, mix);
+		}
+		box(x, y, w, h, AreaGuiTheme.CONTROL_RADIUS, bg);
 
-		float leading = (icon != null || spinner) ? 15F : 0F;
+		float leading = icon != null ? 17F : spinner ? 15F : 0F;
 		float trailingW = trailing != null ? font.width(trailing) + 10F : 0F;
 		float maxLabelW = Math.max(0F, w - trailingW - leading - 12F);
 		String shown = GuiDraw.truncate(font, label, Math.round(maxLabelW));
@@ -1730,15 +1901,18 @@ public final class AreaGuiScreen extends Screen {
 			startX = x + (w - contentW) / 2F;
 		}
 		float centerY = y + h / 2F;
-		int leadColor = !enabled ? AreaGuiTheme.TEXT_DISABLED : style == STYLE_PRIMARY ? AreaGuiTheme.ACCENT : fg;
+		float pressOffset = pressed * 1F;
 		if (spinner) {
-			drawSpinner(startX + 4.5F, centerY, !enabled ? AreaGuiTheme.TEXT_SECONDARY : AreaGuiTheme.ACCENT);
+			int spinnerColor = !enabled
+					? AreaGuiTheme.TEXT_SECONDARY
+					: style == STYLE_PRIMARY ? AreaGuiTheme.TEXT_ON_ACCENT : style == STYLE_DANGER ? AreaGuiTheme.DANGER : AreaGuiTheme.ACCENT;
+			drawSpinner(startX + 4.5F, centerY + pressOffset, spinnerColor);
 		} else if (icon != null) {
-			icon(icon, startX, centerY - 6F, leadColor);
+			icon(icon, startX, centerY - 6F + pressOffset, leadColor);
 		}
-		text(shown, startX + leading, centerY - 4F, fg);
+		text(shown, startX + leading, centerY - 4F + pressOffset, fg);
 		if (trailing != null) {
-			textRight(trailing, x + w - 8F, centerY - 4F, enabled ? AreaGuiTheme.TEXT_SECONDARY : AreaGuiTheme.TEXT_DISABLED);
+			textRight(trailing, x + w - 8F, centerY - 4F + pressOffset, trailingColor);
 		}
 		if (isFocused(id) && enabled) {
 			focusRing(x - 1F, y - 1F, w + 2F, h + 2F);
@@ -1760,27 +1934,38 @@ public final class AreaGuiScreen extends Screen {
 	) {
 		float size = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
 		float hover = hover(id, x, y, size, size, enabled);
+		float pressed = press(id);
+		float activeAmount = toggle("icon:" + id, active);
 		int bg;
-		int border;
 		int fg;
 		if (!enabled) {
-			bg = active ? GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.ACCENT, 0.12F) : AreaGuiTheme.CONTROL_DISABLED;
-			border = AreaGuiTheme.BORDER;
+			bg = GuiDraw.mix(
+					AreaGuiTheme.CONTROL_DISABLED,
+					GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.ACCENT, 0.20F),
+					activeAmount);
 			fg = AreaGuiTheme.TEXT_DISABLED;
-		} else if (active) {
-			bg = GuiDraw.mix(AreaGuiTheme.ACCENT_SOFT, AreaGuiTheme.ACCENT_SOFT_HOVER, hover);
-			border = AreaGuiTheme.ACCENT_BORDER;
-			fg = AreaGuiTheme.TEXT;
 		} else {
-			bg = GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, hover);
-			border = GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.BORDER_STRONG, hover);
-			fg = GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.TEXT, hover);
+			int idleBg = GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, hover);
+			int activeBg = GuiDraw.mix(AreaGuiTheme.ACCENT, AreaGuiTheme.WHITE, hover * 0.35F);
+			bg = GuiDraw.mix(idleBg, activeBg, activeAmount);
+			int idleFg = GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.TEXT, hover);
+			fg = GuiDraw.mix(idleFg, AreaGuiTheme.TEXT_ON_ACCENT, activeAmount);
 		}
-		bordered(x, y, size, size, AreaGuiTheme.CONTROL_RADIUS, bg, border);
+		if (pressed > 0F && enabled) {
+			bg = GuiDraw.mix(bg, AreaGuiTheme.CONTROL_PRESSED, pressed * (0.35F + 0.25F * activeAmount));
+		}
+		box(x, y, size, size, AreaGuiTheme.CONTROL_RADIUS, bg);
+		float pressOffset = pressed * 1F;
 		if (spinner) {
-			drawSpinner(x + size / 2F, y + size / 2F, enabled ? AreaGuiTheme.ACCENT : AreaGuiTheme.TEXT_SECONDARY);
+			int spinnerColor = !enabled
+					? AreaGuiTheme.TEXT_SECONDARY
+					: GuiDraw.mix(AreaGuiTheme.ACCENT, AreaGuiTheme.TEXT_ON_ACCENT, activeAmount);
+			drawSpinner(
+					x + size / 2F,
+					y + size / 2F + pressOffset,
+					spinnerColor);
 		} else {
-			icon(icon, x + (size - 12F) / 2F, y + (size - 12F) / 2F, fg);
+			icon(icon, x + (size - 12F) / 2F, y + (size - 12F) / 2F + pressOffset, fg);
 		}
 		if (isFocused(id) && enabled) {
 			focusRing(x - 1F, y - 1F, size + 2F, size + 2F);
@@ -1802,18 +1987,21 @@ public final class AreaGuiScreen extends Screen {
 		float h = AreaGuiTheme.CONTROL_HEIGHT;
 		boolean focused = activeInput == input;
 		float hover = hover(id, x, y, w, h, true);
-		int bg = focused ? GuiDraw.mix(AreaGuiTheme.PANEL_INSET, AreaGuiTheme.CONTROL, 0.25F)
-				: GuiDraw.mix(AreaGuiTheme.PANEL_INSET, AreaGuiTheme.CONTROL, hover * 0.6F);
-		int border = focused ? AreaGuiTheme.FOCUS_RING
-				: GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.BORDER_STRONG, hover);
-		bordered(x, y, w, h, AreaGuiTheme.CONTROL_RADIUS, bg, border);
+		int bg = focused
+				? GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.ACCENT, 0.06F)
+				: GuiDraw.mix(AreaGuiTheme.PANEL_INSET, AreaGuiTheme.CONTROL, hover * 0.8F);
+		box(x, y, w, h, AreaGuiTheme.CONTROL_RADIUS, bg);
 		float textX = x + 8F;
 		float textY = y + Math.round((h - 9F) / 2F);
 		float maxW = Math.max(8F, w - 16F);
 		int color = focused ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_SECONDARY;
 		String value = input.value();
 		if (value.isEmpty()) {
-			textTrunc(placeholder, textX, textY, maxW, AreaGuiTheme.TEXT_MUTED);
+			if (focused) {
+				drawCaret(textX, textY);
+			} else {
+				textTrunc(placeholder, textX, textY, maxW, AreaGuiTheme.TEXT_MUTED);
+			}
 		} else {
 			drawInputValue(input, textX, textY, maxW, color, focused);
 		}
@@ -1830,26 +2018,32 @@ public final class AreaGuiScreen extends Screen {
 	private void drawInputValue(TextInput input, float x, float y, float maxW, int color, boolean focused) {
 		String value = input.value();
 		int cursor = input.isSelectAll() ? value.length() : input.cursor();
-		int start = 0;
-		if (font.width(value) > maxW) {
-			while (start < cursor) {
-				int next = value.offsetByCodePoints(start, 1);
-				if (font.width(value.substring(next, cursor)) <= maxW - 2F) {
-					start = next;
-				} else {
-					break;
-				}
-			}
-		}
+		int start = input.visibleStart(font, maxW);
 		String shown = font.plainSubstrByWidth(value.substring(start), Math.max(0, Math.round(maxW)));
 		float caretX = x + font.width(value.substring(Math.min(start, cursor), Math.min(cursor, start + shown.length())));
 		if (input.isSelectAll() && !shown.isEmpty()) {
 			box(x - 1F, y - 1F, font.width(shown) + 2F, 11F, 2F, AreaGuiTheme.ACCENT_SOFT);
 		}
 		text(shown, x, y, color);
-		if (focused && !preeditActive && (LoquatClientConfig.reducedMotion || (now / 500L) % 2L == 0L)) {
-			g.fill(Math.round(caretX), Math.round(y) - 1, Math.round(caretX) + 1, Math.round(y) + font.lineHeight + 1, a(AreaGuiTheme.TEXT));
+		if (focused) {
+			drawCaret(caretX, y);
 		}
+	}
+
+	private void drawCaret(float caretX, float y) {
+		if (preeditActive) {
+			return;
+		}
+		boolean visible = LoquatClientConfig.reducedMotion || now - caretResetAt < 500L || (now / 500L) % 2L == 0L;
+		if (!visible) {
+			return;
+		}
+		g.fill(
+				Math.round(caretX),
+				Math.round(y) - 1,
+				Math.round(caretX) + 1,
+				Math.round(y) + font.lineHeight + 1,
+				a(AreaGuiTheme.TEXT));
 	}
 
 	// ---- Right panel -----------------------------------------------------------------------------
@@ -1859,11 +2053,14 @@ public final class AreaGuiScreen extends Screen {
 			return;
 		}
 		int pad = AreaGuiTheme.RIGHT_PANEL_PADDING;
-		float cx = rightX + pad;
 		float cw = rightW - pad * 2F;
+		float intro = introProgress;
+		float rx = rightX + (1F - intro) * AreaGuiTheme.PANEL_SLIDE;
+		float cx = rx + pad;
+		layerAlpha = intro;
 		boolean compact = cw < 220F;
 		float btn = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
-		boolean busy = AreaGuiStore.pendingAction() != null;
+		boolean busy = AreaGuiStore.showsBusy();
 		boolean showSearch = state != null && state.areas().size() > 8;
 		String query = showSearch ? searchInput.value().trim().toLowerCase(Locale.ROOT) : "";
 		List<AreaGuiState.AreaEntry> filtered = null;
@@ -1877,9 +2074,9 @@ public final class AreaGuiScreen extends Screen {
 		}
 		// The panel hugs its content: a single area gets a compact floating card instead of a full-height slab.
 		// Only long lists grow to the available height and start scrolling.
-		float tipBlock = tipDismissed ? 0F : AreaGuiTheme.SMALL_CONTROL_HEIGHT + 6F;
+		float tipBlock = tipDismissed ? 0F : tipHeight(cw) + 6F;
 		float searchBlock = showSearch ? AreaGuiTheme.CONTROL_HEIGHT + 8F : 0F;
-		float fixedH = pad * 2F + btn + 11F + tipBlock + searchBlock + 4F + AreaGuiTheme.FOOTER_HEIGHT;
+		float fixedH = pad * 2F + btn + 12F + tipBlock + searchBlock + 4F + AreaGuiTheme.FOOTER_HEIGHT;
 		float listContentH = state == null
 				? 2F * (AreaGuiTheme.CARD_HEIGHT + AreaGuiTheme.CARD_GAP) - AreaGuiTheme.CARD_GAP
 				: (filtered.isEmpty() ? 32F : filtered.size() * (AreaGuiTheme.CARD_HEIGHT + AreaGuiTheme.CARD_GAP) - AreaGuiTheme.CARD_GAP);
@@ -1892,7 +2089,7 @@ public final class AreaGuiScreen extends Screen {
 		}
 		rightH = Math.round(rightPanelHeight);
 		rightY = Math.round((height - rightH) / 2F);
-		GuiDraw.panel(g, rightX, rightY, rightW, rightH);
+		GuiDraw.panel(g, rx, rightY, rightW, rightH, AreaGuiTheme.PANEL, AreaGuiTheme.PANEL_RADIUS, intro);
 		float ctop = rightY + pad;
 		float cbottom = rightY + rightH - pad;
 		float headerY = ctop;
@@ -1933,28 +2130,27 @@ public final class AreaGuiScreen extends Screen {
 			pillW = font.width(pillText) + 10F;
 		}
 		float titleMax = Math.max(0F, toggleX - 6F - (state != null ? pillW + 6F : 0F) - cx - 4F);
-		String shownTitle = GuiDraw.truncate(font, title, Math.round(titleMax));
-		text(shownTitle, cx, headerY + 7F, AreaGuiTheme.TEXT);
+		String shownTitle = GuiDraw.truncateBold(font, title, Math.round(titleMax));
+		textBold(shownTitle, cx, headerY + (btn - 9F) / 2F, AreaGuiTheme.TEXT);
 		if (state != null) {
-			float pillX = cx + font.width(shownTitle) + 6F;
+			float pillX = cx + font.width("§l" + shownTitle) + 6F;
 			float pillY = headerY + 5F;
 			box(pillX, pillY, pillW, 12F, 6F, AreaGuiTheme.ACCENT_SOFT);
 			textCentered(pillText, pillX + pillW / 2F, pillY + 2F, AreaGuiTheme.ACCENT);
 		}
-		hline(cx, headerY + btn + 5F, cw, AreaGuiTheme.DIVIDER);
 
-		float bodyTop = headerY + btn + 11F;
+		float bodyTop = headerY + btn + 12F;
 
 		// First-open tip.
 		if (!tipDismissed) {
-			float tipH = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
+			float tipH = tipHeight(cw);
 			insetBox(cx, bodyTop, cw, tipH, AreaGuiTheme.PANEL_INSET);
-			icon(UiIcon.INFO, cx + 6F, bodyTop + (tipH - 12F) / 2F, AreaGuiTheme.INFO);
-			textTrunc(tr("loquat.gui.tip"), cx + 22F, bodyTop + (tipH - 9F) / 2F, cw - 22F - btn - 2F, AreaGuiTheme.TEXT_SECONDARY);
+			icon(UiIcon.INFO, cx + 6F, bodyTop + 5F, AreaGuiTheme.INFO);
+			drawWrapped(tr("loquat.gui.tip"), cx + 24F, bodyTop + 6F, cw - 24F - btn - 6F, AreaGuiTheme.TEXT_SECONDARY);
 			drawIconButton(
 					"right:tip",
 					cx + cw - btn,
-					bodyTop,
+					bodyTop + (tipH - btn) / 2F,
 					UiIcon.CLOSE,
 					List.of(tc("loquat.gui.tip.dismiss")),
 					true,
@@ -1980,11 +2176,11 @@ public final class AreaGuiScreen extends Screen {
 		float footerTop = cbottom - AreaGuiTheme.FOOTER_HEIGHT;
 		listX = cx;
 		listY = bodyTop;
-		listW = Math.max(0F, cw - AreaGuiTheme.SCROLLBAR_WIDTH - 2F);
+		listW = Math.max(0F, cw);
 		listH = Math.max(0F, footerTop - 4F - bodyTop);
 
 		// Card list (clipped and scrollable).
-		float[] listClip = clip(cx - 2F, listY, rightX + rightW - 4F, listY + listH);
+		float[] listClip = clip(cx - 2F, listY, rx + rightW - 4F, listY + listH);
 		ScrollState listScroll = scroll("right");
 		if (state == null) {
 			renderLoadingSkeleton(listX, listY, listW, listH);
@@ -2004,20 +2200,30 @@ public final class AreaGuiScreen extends Screen {
 					pendingRightScroll = Float.NaN;
 				}
 				float y = listY - listScroll.offset;
+				int index = 0;
 				for (AreaGuiState.AreaEntry entry : filtered) {
-					drawCard(entry, listX, y, listW);
+					float cardAppear = LoquatClientConfig.reducedMotion
+							? 1F
+							: clamp((now - Math.min(index, 8) * 28F) / (float) AreaGuiTheme.MOTION_SLOW, 0F, 1F);
+					cardAppear = GuiDraw.easeOutCubic(cardAppear);
+					if (cardAppear > 0.002F) {
+						float panelAlpha = layerAlpha;
+						layerAlpha = panelAlpha * cardAppear;
+						drawCard(entry, listX, y + (1F - cardAppear) * 8F, listW);
+						layerAlpha = panelAlpha;
+					}
 					y += AreaGuiTheme.CARD_HEIGHT + gap;
+					index++;
 				}
 			}
 		}
 		unclip(listClip);
 		if (state != null) {
-			drawScrollbar(rightX + rightW - 7F, listY, listH, listScroll, Math.max(0F, listScroll.max + listH), listH);
+			drawScrollbar(rx + rightW - 7F, listY, listH, listScroll, Math.max(0F, listScroll.max + listH), listH);
 		}
 
 		// Footer.
-		hline(cx, footerTop, cw, AreaGuiTheme.DIVIDER);
-		boolean opsBusy = AreaGuiStore.pendingAction() != null;
+		boolean opsBusy = AreaGuiStore.showsBusy();
 		boolean opsEnabled = state != null && !opsBusy;
 		List<Component> opsTip = null;
 		if (state == null) {
@@ -2041,8 +2247,13 @@ public final class AreaGuiScreen extends Screen {
 				this::openPaletteAll);
 		textCentered(tr("loquat.gui.legend"), cx + cw / 2F, footerTop + 36F, AreaGuiTheme.TEXT_MUTED);
 
-		// Toast anchored above the footer, inside the panel.
-		renderToast(cx, footerTop - 32F, cw);
+		layerAlpha = 1F;
+	}
+
+	private float tipHeight(float cw) {
+		float textWidth = Math.max(24F, cw - 24F - AreaGuiTheme.SMALL_CONTROL_HEIGHT - 6F);
+		int lines = wrapLines(tr("loquat.gui.tip"), textWidth).size();
+		return Math.max(AreaGuiTheme.SMALL_CONTROL_HEIGHT, lines * 10F + 10F);
 	}
 
 	private static boolean matchesQuery(AreaGuiState.AreaEntry entry, String query) {
@@ -2068,9 +2279,9 @@ public final class AreaGuiScreen extends Screen {
 		float cardH = AreaGuiTheme.CARD_HEIGHT;
 		float yy = y;
 		for (int i = 0; i < 4 && yy + cardH <= y + h + 1F; i++) {
-			bordered(x, yy, w, cardH, AreaGuiTheme.CARD_RADIUS, bg, AreaGuiTheme.BORDER_FAINT);
-			box(x + 10F, yy + 8F, Math.min(w * 0.45F, 110F), 8F, 3F, bar);
-			box(x + 10F, yy + 22F, Math.min(w * 0.65F, 150F), 7F, 3F, bar);
+			box(x, yy, w, cardH, AreaGuiTheme.CARD_RADIUS, bg);
+			box(x + 14F, yy + 9F, Math.min(w * 0.45F, 110F), 8F, 3F, bar);
+			box(x + 14F, yy + 24F, Math.min(w * 0.65F, 150F), 7F, 3F, bar);
 			yy += cardH + gap;
 		}
 		textCentered(tr("loquat.gui.loading"), x + w / 2F, Math.min(y + h - 12F, y + 12F), AreaGuiTheme.TEXT_MUTED);
@@ -2088,22 +2299,22 @@ public final class AreaGuiScreen extends Screen {
 		if (over) {
 			hoveredCard = entry.uuid();
 		}
+		float pressed = press(cardId);
+		float lift = Math.max(hover, focused ? 0.8F : 0F);
+		float drawY = y - lift * 1.5F + pressed * 1F;
 		int base = focused ? AreaGuiTheme.CARD_FOCUSED : AreaGuiTheme.CARD;
-		int bg = GuiDraw.mix(base, AreaGuiTheme.CARD_HOVER, hover * 0.9F);
-		int border = focused || hover > 0.01F
-				? GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.FOCUS_RING, Math.max(hover * 0.8F, focused ? 0.7F : 0F))
-				: AreaGuiTheme.BORDER;
-		bordered(x, y, w, h, AreaGuiTheme.CARD_RADIUS, bg, border);
+		int bg = GuiDraw.mix(GuiDraw.mix(base, AreaGuiTheme.CARD_HOVER, hover * 0.9F), AreaGuiTheme.CONTROL_PRESSED, pressed * 0.3F);
+		elevation(x, drawY, w, h, AreaGuiTheme.CARD_RADIUS, 0.65F + 0.35F * lift);
+		box(x, drawY, w, h, AreaGuiTheme.CARD_RADIUS, bg);
 		int accent = 0xFF000000 | (AreaOutlineColors.selected(entry.outlineColor() < 0 ? null : entry.outlineColor()) & 0xFFFFFF);
-		box(x + 5F, y + 7F, 3F, h - 14F, 1.5F, accent);
+		box(x + 7F, drawY + 10F, 3F, h - 20F, 1.5F, accent);
 		if (focused || hover > 0.02F) {
-			focusRing(x - 1F, y - 1F, w + 2F, h + 2F);
+			focusRing(x - 1F, drawY - 1F, w + 2F, h + 2F);
 		}
 
 		float btn = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
-		float textX = x + 10F;
-		float rightLimit = x + w - 30F;
-		boolean compactCard = w < 215F;
+		float textX = x + 15F;
+		float rightLimit = x + w - 31F;
 		String tagsText;
 		if (entry.tags().isEmpty()) {
 			tagsText = tr("loquat.gui.card.noTags");
@@ -2117,63 +2328,24 @@ public final class AreaGuiScreen extends Screen {
 			}
 			tagsText = tr("loquat.command.list.more.tags", summary);
 		}
-		if (compactCard) {
-			// Compact cards drop the right-aligned fields instead of letting them collide with the short id.
-			textTrunc("#" + entry.shortId(), textX, y + 8F, rightLimit - textX - 4F, AreaGuiTheme.TEXT);
-			textTrunc(tagsText, textX, y + 22F, x + w - textX - 10F, entry.tags().isEmpty() ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_SECONDARY);
-		} else {
-			Vec3 center = entry.center();
-			textTrunc("#" + entry.shortId(), textX, y + 8F, rightLimit - textX - 4F, AreaGuiTheme.TEXT);
-			String centerText = tr("loquat.gui.card.center", fmt(center.x), fmt(center.y), fmt(center.z));
-			textRight(centerText, rightLimit, y + 8F, AreaGuiTheme.TEXT_MUTED);
-			textTrunc(tagsText, textX, y + 22F, x + w - textX - 10F, entry.tags().isEmpty() ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_SECONDARY);
-		}
+		textTrunc("#" + entry.shortId(), textX, drawY + 9F, rightLimit - textX - 2F, AreaGuiTheme.TEXT);
+		textTrunc(tagsText, textX, drawY + 24F, rightLimit - textX - 2F, entry.tags().isEmpty() ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_SECONDARY);
 
-		boolean busy = AreaGuiStore.pendingAction() != null;
+		boolean busy = AreaGuiStore.showsBusy();
 		addHot(cardId, x, y, w, h, true, true, null, null, () -> onCardClicked(entry.uuid()));
 		List<Component> unselectTip = busy
 				? List.of(tc("loquat.gui.card.unselect"), tc("loquat.gui.reason.pending"))
 				: List.of(tc("loquat.gui.card.unselect"));
 		drawIconButton(
 				"unselect:" + entry.uuid(),
-				x + w - 4F - btn,
-				y + 4F,
+				x + w - 6F - btn,
+				drawY + (h - btn) / 2F,
 				UiIcon.MINUS,
 				unselectTip,
 				!busy,
 				false,
 				false,
 				() -> unselect(entry.uuid()));
-	}
-
-	private void renderToast(float x, float y, float w) {
-		if (toastText == null) {
-			return;
-		}
-		long age = now - toastStart;
-		if (age < 0L || age > (long) AreaGuiTheme.TOAST_LIFETIME) {
-			toastText = null;
-			return;
-		}
-		float alpha = 1F;
-		float offsetY = 0F;
-		if (!LoquatClientConfig.reducedMotion) {
-			float inT = clamp(age / AreaGuiTheme.TOAST_FADE, 0F, 1F);
-			float outT = clamp((AreaGuiTheme.TOAST_LIFETIME - age) / AreaGuiTheme.TOAST_FADE, 0F, 1F);
-			alpha = Math.min(inT, outT);
-			offsetY = (1F - GuiDraw.easeOutCubic(inT)) * 6F;
-		}
-		float h = 26F;
-		float yy = y + offsetY;
-		int accent = toastError ? AreaGuiTheme.DANGER : AreaGuiTheme.SUCCESS;
-		int bg = GuiDraw.withAlpha(GuiDraw.mix(AreaGuiTheme.PANEL_RAISED, accent, 0.22F), alpha);
-		int border = GuiDraw.withAlpha(GuiDraw.mix(AreaGuiTheme.BORDER_STRONG, accent, 0.55F), alpha);
-		GuiDraw.fillRounded(g, x, yy, Math.round(w), Math.round(h), AreaGuiTheme.CONTROL_RADIUS, border);
-		GuiDraw.fillRounded(g, x + 1F, yy + 1F, Math.round(w) - 2, Math.round(h) - 2, AreaGuiTheme.CONTROL_RADIUS - 1F, bg);
-		UiIcon toastIcon = toastError ? UiIcon.WARNING : UiIcon.CHECK;
-		toastIcon.draw(g, Math.round(x + 8F), Math.round(yy + 7F), GuiDraw.withAlpha(accent, alpha));
-		String msg = GuiDraw.truncate(font, toastText.getString(), Math.max(0, Math.round(w - 32F)));
-		GuiDraw.text(g, font, msg, Math.round(x + 24F), Math.round(yy + 9F), GuiDraw.withAlpha(AreaGuiTheme.TEXT, alpha));
 	}
 
 	// ---- Left panel ------------------------------------------------------------------------------
@@ -2188,8 +2360,9 @@ public final class AreaGuiScreen extends Screen {
 		float lw = leftW;
 		float lh = leftH;
 		float progress = leftProgress;
-		int panelFill = GuiDraw.withAlpha(AreaGuiTheme.PANEL, 0.925F);
-		GuiDraw.panel(g, lx, ly, Math.round(lw), Math.round(lh), panelFill, AreaGuiTheme.PANEL_RADIUS, progress);
+		float page = leftPageProgress;
+		float pageShift = (1F - page) * AreaGuiTheme.PANEL_SLIDE * 0.75F * leftPageDir;
+		GuiDraw.panel(g, lx, ly, Math.round(lw), Math.round(lh), AreaGuiTheme.PANEL, AreaGuiTheme.PANEL_RADIUS, progress);
 		layerAlpha = progress;
 		boolean closing = leftMode == LeftMode.NONE;
 		suppressHits = closing;
@@ -2232,16 +2405,19 @@ public final class AreaGuiScreen extends Screen {
 				false,
 				false,
 				this::closeLeft);
-		textTrunc(title, cx + btn + 6F, headerY + 7F, closeX - 6F - (cx + btn + 6F), AreaGuiTheme.TEXT);
-		hline(cx, headerY + btn + 5F, cw, AreaGuiTheme.DIVIDER);
+		float titleX = cx + btn + 6F + pageShift * 0.5F;
+		float headerAlpha = layerAlpha;
+		layerAlpha = progress * page;
+		textTruncBold(title, titleX, headerY + (btn - 9F) / 2F, closeX - 6F - titleX, AreaGuiTheme.TEXT);
+		layerAlpha = headerAlpha;
 
-		float bodyTop = headerY + btn + 11F;
+		float bodyTop = headerY + btn + 12F;
 
 		// Error banner pinned above the scrollable body.
 		if (errorBanner != null && !closing) {
 			float bannerH = 24F;
 			String msg = errorBanner.getString();
-			bordered(cx, bodyTop, cw, bannerH, AreaGuiTheme.CARD_RADIUS, AreaGuiTheme.DANGER_SOFT, AreaGuiTheme.DANGER_BORDER);
+			box(cx, bodyTop, cw, bannerH, AreaGuiTheme.CARD_RADIUS, AreaGuiTheme.DANGER_SOFT);
 			icon(UiIcon.WARNING, cx + 6F, bodyTop + 6F, AreaGuiTheme.DANGER);
 			textTrunc(msg, cx + 22F, bodyTop + 7.5F, cw - 28F, AreaGuiTheme.TEXT);
 			addHot("left:banner", cx, bodyTop, cw, bannerH, false, false, null, List.of(errorBanner), null);
@@ -2260,15 +2436,17 @@ public final class AreaGuiScreen extends Screen {
 		float bodyBottom = fixedFooter ? contentBottom - AreaGuiTheme.CONTROL_HEIGHT - 24F : contentBottom;
 		ScrollState scrollState = scroll("left");
 		float viewportH = bodyBottom - bodyTop;
+		float bodyCx = cx + pageShift;
+		layerAlpha = progress * page;
 		if (viewportH > 4F) {
 			float[] bodyClip = clip(cx - 2F, bodyTop, cx + cw + 2F, bodyBottom);
 			float contentStart = bodyTop - scrollState.offset;
 			float y = contentStart;
 			switch (mode) {
-				case DETAILS -> y = renderDetailsBody(cx, cw, y);
-				case PALETTE -> y = renderPaletteBody(cx, cw, y);
-				case FORM -> y = renderFormBody(cx, cw, y);
-				case CONFIRM -> y = renderConfirmBody(cx, cw, y);
+				case DETAILS -> y = renderDetailsBody(bodyCx, cw, y);
+				case PALETTE -> y = renderPaletteBody(bodyCx, cw, y);
+				case FORM -> y = renderFormBody(bodyCx, cw, y);
+				case CONFIRM -> y = renderConfirmBody(bodyCx, cw, y);
 				default -> {
 				}
 			}
@@ -2308,79 +2486,88 @@ public final class AreaGuiScreen extends Screen {
 		if (entry == null) {
 			return y;
 		}
-		float topH = 32F;
-		bordered(cx, y, cw, topH, AreaGuiTheme.CONTROL_RADIUS, AreaGuiTheme.PANEL_INSET, AreaGuiTheme.BORDER);
+		float btn = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
+		float topH = 34F;
+		elevation(cx, y, cw, topH, AreaGuiTheme.CONTROL_RADIUS, 0.55F);
+		box(cx, y, cw, topH, AreaGuiTheme.CONTROL_RADIUS, AreaGuiTheme.CARD);
 		int accent = 0xFF000000 | (AreaOutlineColors.selected(entry.outlineColor() < 0 ? null : entry.outlineColor()) & 0xFFFFFF);
-		box(cx + 7F, y + 7F, 3F, topH - 14F, 1.5F, accent);
-		text("#" + entry.shortId(), cx + 15F, y + 6F, AreaGuiTheme.TEXT);
-		textTrunc(entry.uuid().toString(), cx + 15F, y + 18F, cw - 15F - 30F, AreaGuiTheme.TEXT_MUTED);
+		box(cx + 8F, y + 8F, 3F, topH - 16F, 1.5F, accent);
+		textBold("#" + entry.shortId(), cx + 16F, y + 6F, AreaGuiTheme.TEXT);
+		textTrunc(entry.uuid().toString(), cx + 16F, y + 19F, cw - 16F - btn - 12F, AreaGuiTheme.TEXT_MUTED);
 		drawIconButton(
 				"details:copy",
-				cx + cw - 4F - AreaGuiTheme.SMALL_CONTROL_HEIGHT,
-				y + (topH - AreaGuiTheme.SMALL_CONTROL_HEIGHT) / 2F,
+				cx + cw - 6F - btn,
+				y + (topH - btn) / 2F,
 				UiIcon.COPY,
 				List.of(tc("loquat.gui.button.copyUuid")),
-				!AreaGuiStore.isBusy(),
+				!AreaGuiStore.showsBusy(),
 				false,
 				false,
 				() -> copyUuid(entry.uuid()));
-		y += topH + 8F;
+		y += topH + 10F;
 
 		Vec3 center = entry.center();
 		AABB bounds = entry.bounds();
-		textTrunc(tr("loquat.gui.details.center", fmt(center.x), fmt(center.y), fmt(center.z)), cx, y, cw, AreaGuiTheme.TEXT_SECONDARY);
-		y += 12F;
+		float infoH = 43F;
+		box(cx, y, cw, infoH, AreaGuiTheme.CARD_RADIUS, AreaGuiTheme.PANEL_INSET);
+		float infoX = cx + 10F;
+		textTrunc(
+				tr("loquat.gui.details.center", fmt(center.x), fmt(center.y), fmt(center.z)),
+				infoX,
+				y + 7F,
+				cw - 20F,
+				AreaGuiTheme.TEXT_SECONDARY);
 		textTrunc(
 				tr("loquat.gui.details.size", fmt(bounds.getXsize()), fmt(bounds.getYsize()), fmt(bounds.getZsize())),
-				cx,
-				y,
-				cw,
+				infoX,
+				y + 18F,
+				cw - 20F,
 				AreaGuiTheme.TEXT_SECONDARY);
-		y += 12F;
-		textTrunc(tr("loquat.gui.details.boxes", entry.boxes().size()), cx, y, cw, AreaGuiTheme.TEXT_SECONDARY);
+		textTrunc(tr("loquat.gui.details.boxes", entry.boxes().size()), infoX, y + 29F, cw - 20F, AreaGuiTheme.TEXT_SECONDARY);
+		y += infoH + 13F;
+
+		sectionLabel(tr("loquat.gui.header.actions"), cx + 2F, y);
 		y += 13F;
 
-		hline(cx, y, cw, AreaGuiTheme.DIVIDER);
-		y += 9F;
-		text(tr("loquat.gui.header.actions"), cx + 2F, y, AreaGuiTheme.TEXT_MUTED);
-		y += 12F;
-
 		// The former secondary action menu now lives directly in the details view as a responsive tile grid.
-		boolean busy = AreaGuiStore.isBusy();
-		OpKind[] actions = OpKind.values();
+		boolean busy = AreaGuiStore.showsBusy();
+		List<OpKind> actions = new ArrayList<>();
+		for (OpKind op : OpKind.values()) {
+			if (isRootAction(op)) {
+				actions.add(op);
+			}
+		}
 		float tileGap = 6F;
 		int cols = cw >= 300F ? 3 : 2;
 		float tileW = (cw - tileGap * (cols - 1)) / cols;
-		float tileH = 44F;
-		for (int i = 0; i < actions.length; i++) {
+		float tileH = 46F;
+		for (int i = 0; i < actions.size(); i++) {
 			int col = i % cols;
 			int row = i / cols;
-			drawDetailsActionTile(actions[i], cx + col * (tileW + tileGap), y + row * (tileH + tileGap), tileW, tileH, busy);
+			drawDetailsActionTile(actions.get(i), cx + col * (tileW + tileGap), y + row * (tileH + tileGap), tileW, tileH, busy);
 		}
-		y += ((actions.length + cols - 1) / cols) * (tileH + tileGap) - tileGap + 10F;
+		y += ((actions.size() + cols - 1) / cols) * (tileH + tileGap) - tileGap + 14F;
 
-		hline(cx, y, cw, AreaGuiTheme.DIVIDER);
-		y += 9F;
-		text(tr("loquat.gui.details.info"), cx + 2F, y, AreaGuiTheme.TEXT_MUTED);
-		y += 12F;
+		sectionLabel(tr("loquat.gui.details.info"), cx + 2F, y);
+		y += 14F;
 		y = drawWrapped(
 				tr("loquat.command.list.more.tags", entry.tags().isEmpty() ? tr("loquat.gui.none") : String.join(", ", entry.tags())),
-				cx,
+				cx + 2F,
 				y,
-				cw,
-				AreaGuiTheme.TEXT_SECONDARY) + 3F;
+				cw - 4F,
+				AreaGuiTheme.TEXT_SECONDARY) + 4F;
 		y = drawWrapped(
 				tr("loquat.gui.details.zones", entry.zones().isEmpty() ? tr("loquat.gui.none") : String.join(", ", entry.zones())),
-				cx,
+				cx + 2F,
 				y,
-				cw,
-				AreaGuiTheme.TEXT_SECONDARY) + 3F;
+				cw - 4F,
+				AreaGuiTheme.TEXT_SECONDARY) + 4F;
 		y = drawWrapped(
 				tr("loquat.gui.details.globalRestrictions", joinBehaviorNames(entry.globalRestrictions())),
-				cx,
+				cx + 2F,
 				y,
-				cw,
-				AreaGuiTheme.TEXT_SECONDARY) + 3F;
+				cw - 4F,
+				AreaGuiTheme.TEXT_SECONDARY) + 4F;
 		String playerValue;
 		if (state != null && entry.playerRestrictions().containsKey(state.playerName())) {
 			playerValue = joinBehaviorNames(entry.playerRestrictions().getOrDefault(state.playerName(), 0));
@@ -2390,20 +2577,22 @@ public final class AreaGuiScreen extends Screen {
 		String playerName = state != null ? state.playerName() : "";
 		y = drawWrapped(
 				tr("loquat.gui.details.yourRestrictions", playerName, playerValue),
-				cx,
+				cx + 2F,
 				y,
-				cw,
-				AreaGuiTheme.TEXT_SECONDARY) + 3F;
-		icon(entry.hasAttachedData() ? UiIcon.INFO : UiIcon.MINUS, cx, y + 1F, entry.hasAttachedData() ? AreaGuiTheme.INFO : AreaGuiTheme.TEXT_MUTED);
+				cw - 4F,
+				AreaGuiTheme.TEXT_SECONDARY) + 5F;
+		icon(
+				entry.hasAttachedData() ? UiIcon.INFO : UiIcon.MINUS,
+				cx + 2F,
+				y + 1F,
+				entry.hasAttachedData() ? AreaGuiTheme.INFO : AreaGuiTheme.TEXT_MUTED);
 		text(
 				tr(entry.hasAttachedData() ? "loquat.gui.details.hasData" : "loquat.gui.details.noData"),
-				cx + 16F,
+				cx + 18F,
 				y,
 				entry.hasAttachedData() ? AreaGuiTheme.INFO : AreaGuiTheme.TEXT_MUTED);
-		y += 16F;
+		y += 20F;
 
-		hline(cx, y, cw, AreaGuiTheme.DIVIDER);
-		y += 10F;
 		List<Component> pendingTip = List.of(tc("loquat.gui.reason.pending"));
 		drawButton(
 				"details:unselect",
@@ -2429,10 +2618,7 @@ public final class AreaGuiScreen extends Screen {
 		boolean enabled = reason == null;
 		float hover = hover(id, x, y, w, h, enabled);
 		int bg = !enabled ? AreaGuiTheme.CARD_DISABLED : GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
-		int border = !enabled
-				? AreaGuiTheme.BORDER_FAINT
-				: GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.FOCUS_RING, hover * 0.65F);
-		bordered(x, y, w, h, AreaGuiTheme.CARD_RADIUS, bg, border);
+		box(x, y, w, h, AreaGuiTheme.CARD_RADIUS, bg);
 		int iconColor;
 		if (!enabled) {
 			iconColor = AreaGuiTheme.TEXT_DISABLED;
@@ -2441,9 +2627,14 @@ public final class AreaGuiScreen extends Screen {
 		} else {
 			iconColor = GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.ACCENT, hover);
 		}
-		icon(op.icon, x + (w - 12F) / 2F, y + 7F, iconColor);
+		float badge = 20F;
+		float badgeX = x + (w - badge) / 2F;
+		float badgeY = y + 6F;
+		int badgeBg = !enabled ? AreaGuiTheme.CONTROL_DISABLED : GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, hover);
+		box(badgeX, badgeY, badge, badge, AreaGuiTheme.CARD_RADIUS, badgeBg);
+		icon(op.icon, badgeX + (badge - 12F) / 2F, badgeY + (badge - 12F) / 2F, iconColor);
 		String label = GuiDraw.truncate(font, tr(op.titleKey), Math.max(0, Math.round(w - 8F)));
-		textCentered(label, x + w / 2F, y + 24F, enabled ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_DISABLED);
+		textCentered(label, x + w / 2F, y + 30F, enabled ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_DISABLED);
 		if (isFocused(id) && enabled) {
 			focusRing(x - 1F, y - 1F, w + 2F, h + 2F);
 		}
@@ -2456,7 +2647,7 @@ public final class AreaGuiScreen extends Screen {
 	private float renderPaletteBody(float cx, float cw, float y) {
 		List<UUID> targets = resolveScope();
 		int count = targets.size();
-		boolean busy = AreaGuiStore.isBusy();
+		boolean busy = AreaGuiStore.showsBusy();
 		String scopeText;
 		if (count == 1) {
 			AreaGuiState.AreaEntry entry = findEntry(targets.get(0));
@@ -2464,10 +2655,10 @@ public final class AreaGuiScreen extends Screen {
 		} else {
 			scopeText = tr("loquat.gui.scope.multiple", count);
 		}
-		float scopeH = 26F;
+		float scopeH = 28F;
 		insetBox(cx, y, cw, scopeH, AreaGuiTheme.PANEL_INSET);
-		icon(UiIcon.LAYERS, cx + 8F, y + (scopeH - 12F) / 2F, AreaGuiTheme.ACCENT);
-		textTrunc(scopeText, cx + 24F, y + (scopeH - 9F) / 2F, cw - 30F, AreaGuiTheme.TEXT);
+		icon(UiIcon.LAYERS, cx + 9F, y + (scopeH - 12F) / 2F, AreaGuiTheme.ACCENT);
+		textTrunc(scopeText, cx + 26F, y + (scopeH - 9F) / 2F, cw - 34F, AreaGuiTheme.TEXT);
 		y += scopeH + 8F;
 
 		drawTextInput(
@@ -2486,7 +2677,7 @@ public final class AreaGuiScreen extends Screen {
 		for (Group group : Group.values()) {
 			List<OpKind> rows = new ArrayList<>();
 			for (OpKind op : OpKind.values()) {
-				if (op.group != group) {
+				if (op.group != group || !isRootAction(op)) {
 					continue;
 				}
 				String reason = paletteReason(op, count, busy);
@@ -2500,13 +2691,13 @@ public final class AreaGuiScreen extends Screen {
 				continue;
 			}
 			any = true;
-			text(tr(group.key), cx + 2F, y, AreaGuiTheme.TEXT_MUTED);
-			y += 12F;
+			sectionLabel(tr(group.key), cx + 2F, y);
+			y += 14F;
 			for (OpKind op : rows) {
 				y = drawPaletteRow(op, cx, cw, y, count, busy);
-				y += 6F;
+				y += 5F;
 			}
-			y += 4F;
+			y += 6F;
 		}
 		if (!any) {
 			textCentered(tr("loquat.gui.empty.actions"), cx + cw / 2F, y + 10F, AreaGuiTheme.TEXT_MUTED);
@@ -2540,14 +2731,13 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private float drawPaletteRow(OpKind op, float cx, float cw, float y, int count, boolean busy) {
-		float h = 38F;
+		float h = 42F;
 		String rowId = "palette:" + op.name();
 		String reason = paletteReason(op, count, busy);
 		boolean enabled = reason == null;
 		float hover = hover(rowId, cx, y, cw, h, enabled);
 		int bg = !enabled ? AreaGuiTheme.CARD_DISABLED : GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
-		int border = !enabled ? AreaGuiTheme.BORDER_FAINT : GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.FOCUS_RING, hover * 0.6F);
-		bordered(cx, y, cw, h, AreaGuiTheme.CARD_RADIUS, bg, border);
+		box(cx, y, cw, h, AreaGuiTheme.CARD_RADIUS, bg);
 		int iconColor;
 		if (!enabled) {
 			iconColor = AreaGuiTheme.TEXT_DISABLED;
@@ -2556,11 +2746,17 @@ public final class AreaGuiScreen extends Screen {
 		} else {
 			iconColor = GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.ACCENT, hover);
 		}
-		icon(op.icon, cx + 10F, y + 8F, iconColor);
-		textTrunc(tr(op.titleKey), cx + 28F, y + 7F, cw - 36F, enabled ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_DISABLED);
+		float badge = 20F;
+		float badgeX = cx + 9F;
+		float badgeY = y + (h - badge) / 2F;
+		int badgeBg = !enabled ? AreaGuiTheme.CONTROL_DISABLED : GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, hover);
+		box(badgeX, badgeY, badge, badge, AreaGuiTheme.CARD_RADIUS, badgeBg);
+		icon(op.icon, badgeX + (badge - 12F) / 2F, badgeY + (badge - 12F) / 2F, iconColor);
+		float textX = cx + 36F;
+		textTrunc(tr(op.titleKey), textX, y + 9F, cw - 44F, enabled ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_DISABLED);
 		String sub = enabled ? tr(op.descKey) : reason;
 		int subColor = enabled ? AreaGuiTheme.TEXT_MUTED : GuiDraw.mix(AreaGuiTheme.TEXT_DISABLED, AreaGuiTheme.WARNING, 0.65F);
-		textTrunc(sub, cx + 28F, y + 19F, cw - 36F, subColor);
+		textTrunc(sub, textX, y + 23F, cw - 44F, subColor);
 		if (isFocused(rowId) && enabled) {
 			focusRing(cx - 1F, y - 1F, cw + 2F, h + 2F);
 		}
@@ -2606,7 +2802,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void finishFormFooter() {
-		boolean busy = AreaGuiStore.isBusy();
+		boolean busy = AreaGuiStore.showsBusy();
 		if (formError != null) {
 			formStatus = formError;
 			formStatusDanger = true;
@@ -2618,7 +2814,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private float renderColorForm(float cx, float cw, float y) {
 		beginFormFooter();
-		boolean busy = AreaGuiStore.isBusy();
+		boolean busy = AreaGuiStore.showsBusy();
 		List<UUID> targets = resolveScope();
 		boolean canSubmitColor = colorUseDefault || parseHexColor(hexInput.value()) != null;
 		Runnable colorEnter = canSubmitColor && !busy && !targets.isEmpty() ? this::submitColor : null;
@@ -2627,7 +2823,7 @@ public final class AreaGuiScreen extends Screen {
 		Integer swatchRgb = currentColorSwatch(targets);
 		float sw = 12F;
 		int swatchColor = swatchRgb != null ? (0xFF000000 | swatchRgb) : GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.ACCENT, 0.35F);
-		bordered(cx, y, sw, sw, 3F, swatchColor, AreaGuiTheme.BORDER_STRONG);
+		box(cx, y, sw, sw, 3F, swatchColor);
 		textTrunc(tr("loquat.gui.color.current", summary), cx + sw + 6F, y + 1.5F, cw - sw - 6F, AreaGuiTheme.TEXT_SECONDARY);
 		y += sw + 10F;
 
@@ -2649,11 +2845,20 @@ public final class AreaGuiScreen extends Screen {
 			String id = "color:preset:" + i;
 			boolean selected = currentRgb != null && (currentRgb & 0xFFFFFF) == preset;
 			float hover = hover(id, px, py, size, size, true);
-			int border = selected ? AreaGuiTheme.WHITE : GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.BORDER_STRONG, hover);
-			bordered(px, py, size, size, 6F, 0xFF000000 | preset, border);
-			if (selected || hover > 0.4F) {
+			float selectedAmount = toggle("preset:" + i, selected);
+			float glow = Math.max(selectedAmount, hover * 0.48F);
+			if (glow > 0.02F) {
+				box(px - 2F, py - 2F, size + 4F, size + 4F, AreaGuiTheme.CARD_RADIUS + 2F, GuiDraw.withAlpha(AreaGuiTheme.ACCENT, 0.42F * glow));
+			}
+			box(px, py, size, size, AreaGuiTheme.CARD_RADIUS, 0xFF000000 | preset);
+			float checkAmount = Math.max(selectedAmount, hover);
+			if (checkAmount > 0.08F) {
 				int checkColor = (luminance(preset) > 0.6F) ? AreaGuiTheme.TEXT_ON_ACCENT : AreaGuiTheme.WHITE;
-				icon(UiIcon.CHECK, px + (size - 12F) / 2F, py + (size - 12F) / 2F, checkColor);
+				icon(
+						UiIcon.CHECK,
+						px + (size - 12F) / 2F,
+						py + (size - 12F) / 2F,
+						GuiDraw.withAlpha(checkColor, clamp((checkAmount - 0.08F) / 0.35F, 0F, 1F)));
 			}
 			if (isFocused(id)) {
 				focusRing(px - 1F, py - 1F, size + 2F, size + 2F);
@@ -2671,12 +2876,19 @@ public final class AreaGuiScreen extends Screen {
 		float rowH = AreaGuiTheme.CONTROL_HEIGHT;
 		String defId = "color:default";
 		float defHover = hover(defId, cx, y, cw, rowH, true);
-		int defBg = colorUseDefault
-				? GuiDraw.mix(GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.ACCENT, 0.22F), GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.ACCENT, 0.3F), defHover)
-				: GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, defHover);
-		int defBorder = colorUseDefault ? AreaGuiTheme.ACCENT_BORDER : GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.BORDER_STRONG, defHover);
-		bordered(cx, y, cw, rowH, AreaGuiTheme.CONTROL_RADIUS, defBg, defBorder);
-		icon(colorUseDefault ? UiIcon.CHECK : UiIcon.PALETTE, cx + 9F, y + (rowH - 12F) / 2F, colorUseDefault ? AreaGuiTheme.ACCENT : AreaGuiTheme.TEXT_SECONDARY);
+		float defSelected = toggle("color:default", colorUseDefault);
+		int idleDefBg = GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, defHover);
+		int activeDefBg = GuiDraw.mix(
+				GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.ACCENT, 0.22F),
+				GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.ACCENT, 0.3F),
+				defHover);
+		int defBg = GuiDraw.mix(idleDefBg, activeDefBg, defSelected);
+		box(cx, y, cw, rowH, AreaGuiTheme.CONTROL_RADIUS, defBg);
+		icon(
+				defSelected > 0.5F ? UiIcon.CHECK : UiIcon.PALETTE,
+				cx + 9F,
+				y + (rowH - 12F) / 2F,
+				GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.ACCENT, defSelected));
 		text(tr("loquat.gui.color.default"), cx + 27F, y + (rowH - 9F) / 2F, AreaGuiTheme.TEXT);
 		if (isFocused(defId)) {
 			focusRing(cx - 1F, y - 1F, cw + 2F, rowH + 2F);
@@ -2787,7 +2999,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private float renderTagsForm(float cx, float cw, float y) {
 		beginFormFooter();
-		boolean busy = AreaGuiStore.isBusy();
+		boolean busy = AreaGuiStore.showsBusy();
 		List<UUID> targets = resolveScope();
 		Map<String, Integer> counts = new LinkedHashMap<>();
 		for (UUID uuid : targets) {
@@ -2827,7 +3039,7 @@ public final class AreaGuiScreen extends Screen {
 				String selId = "tags:chip:" + tag;
 				String rmId = "tags:rm:" + tag;
 				float hover = hover(rmId, chipX, chipY, chipW, chipH, !busy);
-				bordered(chipX, chipY, chipW, chipH, 6F, AreaGuiTheme.CARD, GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.BORDER_STRONG, hover));
+				box(chipX, chipY, chipW, chipH, 6F, GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover));
 				text(shownTag, chipX + 6F, chipY + (chipH - 9F) / 2F, AreaGuiTheme.TEXT);
 				if (!countText.isEmpty()) {
 					text(countText, chipX + 6F + textW + 4F, chipY + (chipH - 9F) / 2F, AreaGuiTheme.TEXT_MUTED);
@@ -2912,7 +3124,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private float renderPlaceForm(float cx, float cw, float y) {
 		beginFormFooter();
-		boolean busy = AreaGuiStore.isBusy();
+		boolean busy = AreaGuiStore.showsBusy();
 		if (state == null) {
 			return y;
 		}
@@ -2952,15 +3164,23 @@ public final class AreaGuiScreen extends Screen {
 	private float drawSelectRow(String id, String label, boolean selected, float cx, float y, float cw, boolean enabled, Runnable onSelect) {
 		float h = 26F;
 		float hover = hover(id, cx, y, cw, h, enabled);
-		int bg = selected
-				? GuiDraw.mix(GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.ACCENT, 0.2F), GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.ACCENT, 0.3F), hover)
-				: GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
-		int border = selected ? AreaGuiTheme.ACCENT_BORDER : GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.BORDER_STRONG, hover);
-		bordered(cx, y, cw, h, AreaGuiTheme.CARD_RADIUS, bg, border);
-		if (selected) {
-			icon(UiIcon.CHECK, cx + 6F, y + (h - 12F) / 2F, AreaGuiTheme.ACCENT);
+		float selectedAmount = toggle("select:" + id, selected);
+		int idleBg = GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
+		int selectedBg = GuiDraw.mix(
+				GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.ACCENT, 0.2F),
+				GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.ACCENT, 0.3F),
+				hover);
+		int bg = GuiDraw.mix(idleBg, selectedBg, selectedAmount);
+		box(cx, y, cw, h, AreaGuiTheme.CARD_RADIUS, bg);
+		if (selectedAmount > 0.01F) {
+			icon(UiIcon.CHECK, cx + 6F, y + (h - 12F) / 2F, GuiDraw.withAlpha(AreaGuiTheme.ACCENT, selectedAmount));
 		}
-		textTrunc(label, cx + 22F, y + (h - 9F) / 2F, cw - 28F, selected ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_SECONDARY);
+		textTrunc(
+				label,
+				cx + 22F,
+				y + (h - 9F) / 2F,
+				cw - 28F,
+				GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.TEXT, selectedAmount));
 		if (isFocused(id) && enabled) {
 			focusRing(cx - 1F, y - 1F, cw + 2F, h + 2F);
 		}
@@ -2973,7 +3193,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private float renderRestrictionsForm(float cx, float cw, float y) {
 		beginFormFooter();
-		boolean busy = AreaGuiStore.isBusy();
+		boolean busy = AreaGuiStore.showsBusy();
 		AreaGuiState.AreaEntry entry = singleTargetEntry();
 		String target = restrictInput.value().trim();
 		if (entry != null && !Objects.equals(lastRestrictionTarget, target)) {
@@ -3027,8 +3247,7 @@ public final class AreaGuiScreen extends Screen {
 			float hover = hover(chipId, chipX, chipY, chipW, chipH, true);
 			int bg = selected ? GuiDraw.mix(GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.ACCENT, 0.25F), AreaGuiTheme.ACCENT_SOFT_HOVER, hover)
 					: GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
-			int border = selected ? AreaGuiTheme.ACCENT_BORDER : GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.BORDER_STRONG, hover);
-			bordered(chipX, chipY, chipW, chipH, 6F, bg, border);
+			box(chipX, chipY, chipW, chipH, 6F, bg);
 			text(shown, chipX + 8F, chipY + (chipH - 9F) / 2F, selected ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_SECONDARY);
 			if (isFocused(chipId)) {
 				focusRing(chipX - 1F, chipY - 1F, chipW + 2F, chipH + 2F);
@@ -3047,40 +3266,123 @@ public final class AreaGuiScreen extends Screen {
 		RestrictInstance.RestrictBehavior[] behaviors = RestrictInstance.RestrictBehavior.VALUES;
 		for (int i = 0; i < behaviors.length; i++) {
 			RestrictInstance.RestrictBehavior behavior = behaviors[i];
-			boolean on = (restrictionFlags & (1 << behavior.ordinal())) != 0;
+			int bit = 1 << behavior.ordinal();
+			boolean on = (restrictionFlags & bit) != 0;
 			boolean enabled = entry != null && !busy;
 			String rowId = "restriction:flag:" + i;
+			String offId = rowId + ":off";
+			String onId = rowId + ":on";
 			float rowH = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
-			float hover = hover(rowId, cx, y, cw, rowH, enabled);
-			int bg = !enabled ? AreaGuiTheme.CARD_DISABLED : GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
-			int border = GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.BORDER_STRONG, hover);
-			bordered(cx, y, cw, rowH, AreaGuiTheme.CARD_RADIUS, bg, border);
+			float cellW = 20F;
+			float cellH = 16F;
+			float cellGap = 2F;
+			float groupPad = 2F;
+			float groupW = groupPad * 2F + cellW * 2F + cellGap;
+			float groupH = cellH + 2F;
+			float groupX = cx + cw - 8F - groupW;
+			float groupY = y + (rowH - groupH) / 2F;
+			float cellY = groupY + 1F;
+			float offX = groupX + groupPad;
+			float onX = offX + cellW + cellGap;
+			float hoverOff = hover(offId, offX, cellY, cellW, cellH, enabled);
+			float hoverOn = hover(onId, onX, cellY, cellW, cellH, enabled);
+			float hover = Math.max(hoverOff, hoverOn);
+			float onAmount = toggle("switch:" + rowId, on);
+			int bg = enabled
+					? GuiDraw.mix(
+							GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover * 0.7F),
+							AreaGuiTheme.DANGER,
+							onAmount * 0.14F)
+					: AreaGuiTheme.CARD_DISABLED;
+			box(cx, y, cw, rowH, AreaGuiTheme.CARD_RADIUS, bg);
 			text(
 					Component.translatable("loquat.restrict.behavior." + behavior.name).getString(),
 					cx + 9F,
 					y + (rowH - 9F) / 2F,
 					enabled ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_DISABLED);
-			float trackW = 22F;
-			float trackH = 12F;
-			float trackX = cx + cw - trackW - 8F;
-			float trackY = y + (rowH - trackH) / 2F;
-			int trackFill = !enabled ? GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.ACCENT, on ? 0.2F : 0F)
-					: on ? AreaGuiTheme.ACCENT_SOFT_HOVER : AreaGuiTheme.CONTROL;
-			bordered(trackX, trackY, trackW, trackH, 6F, trackFill, on ? AreaGuiTheme.ACCENT_BORDER : AreaGuiTheme.BORDER);
-			float knob = 8F;
-			float knobX = on ? trackX + trackW - knob - 2F : trackX + 2F;
-			box(knobX, trackY + 2F, knob, knob, knob / 2F, enabled ? (on ? AreaGuiTheme.ACCENT : AreaGuiTheme.TEXT_MUTED) : AreaGuiTheme.TEXT_DISABLED);
-			if (isFocused(rowId) && enabled) {
-				focusRing(cx - 1F, y - 1F, cw + 2F, rowH + 2F);
+			box(groupX, groupY, groupW, groupH, 5F, AreaGuiTheme.PANEL_INSET);
+			float offSelected = 1F - onAmount;
+			int offBg = enabled
+					? GuiDraw.mix(
+							GuiDraw.mix(AreaGuiTheme.PANEL_INSET, AreaGuiTheme.CONTROL_HOVER, hoverOff),
+							GuiDraw.mix(
+									GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.SUCCESS, 0.24F),
+									GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.SUCCESS, 0.32F),
+									hoverOff),
+							offSelected)
+					: GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.SUCCESS, 0.12F * offSelected);
+			box(offX, cellY, cellW, cellH, 4F, offBg);
+			icon(
+					UiIcon.CHECK,
+					offX + (cellW - UiIcon.SIZE) / 2F,
+					cellY + (cellH - UiIcon.SIZE) / 2F,
+					enabled ? GuiDraw.mix(AreaGuiTheme.TEXT_MUTED, AreaGuiTheme.SUCCESS, offSelected) : AreaGuiTheme.TEXT_DISABLED);
+			int onBg = enabled
+					? GuiDraw.mix(
+							GuiDraw.mix(AreaGuiTheme.PANEL_INSET, AreaGuiTheme.CONTROL_HOVER, hoverOn),
+							GuiDraw.mix(
+									GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.DANGER, 0.24F),
+									GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.DANGER, 0.32F),
+									hoverOn),
+							onAmount)
+					: GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.DANGER, 0.12F * onAmount);
+			box(onX, cellY, cellW, cellH, 4F, onBg);
+			icon(
+					UiIcon.CLOSE,
+					onX + (cellW - UiIcon.SIZE) / 2F,
+					cellY + (cellH - UiIcon.SIZE) / 2F,
+					enabled ? GuiDraw.mix(AreaGuiTheme.TEXT_MUTED, AreaGuiTheme.DANGER, onAmount) : AreaGuiTheme.TEXT_DISABLED);
+			if (isFocused(offId) && enabled) {
+				focusRing(offX - 1F, cellY - 1F, cellW + 2F, cellH + 2F);
 			}
-			int bit = 1 << behavior.ordinal();
-			addHot(rowId, cx, y, cw, rowH, enabled, true, null, null, enabled ? () -> restrictionFlags ^= bit : null);
+			if (isFocused(onId) && enabled) {
+				focusRing(onX - 1F, cellY - 1F, cellW + 2F, cellH + 2F);
+			}
+			addHot(
+					offId,
+					offX,
+					cellY,
+					cellW,
+					cellH,
+					enabled,
+					true,
+					null,
+					List.of(tc("loquat.gui.restrictions.allowed")),
+					enabled ? () -> restrictionFlags &= ~bit : null);
+			addHot(
+					onId,
+					onX,
+					cellY,
+					cellW,
+					cellH,
+					enabled,
+					true,
+					null,
+					List.of(tc("loquat.gui.restrictions.restricted")),
+					enabled ? () -> restrictionFlags |= bit : null);
 			y += rowH + 4F;
 		}
 		y += 2F;
 		boolean isGlobal = "*".equals(target);
 		String caption = tr(isGlobal ? "loquat.gui.restrictions.caption.global" : "loquat.gui.restrictions.caption.player");
-		y = drawWrapped(caption, cx, y, cw, AreaGuiTheme.TEXT_MUTED) + 4F;
+		y = drawWrapped(caption, cx, y, cw, AreaGuiTheme.TEXT_MUTED) + 8F;
+
+		boolean canClear = entry != null && !busy;
+		drawButton(
+				"restriction:clear",
+				cx,
+				y,
+				cw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr("loquat.gui.action.clearRestrictions"),
+				UiIcon.ERASE,
+				null,
+				STYLE_DANGER,
+				canClear,
+				false,
+				canClear ? List.of(tc("loquat.gui.action.clearRestrictions.desc")) : null,
+				() -> openConfirmFromForm(OpKind.CLEAR_RESTRICTIONS));
+		y += AreaGuiTheme.CONTROL_HEIGHT + 2F;
 
 		formSubmitLabel = "loquat.gui.button.apply";
 		if (entry == null) {
@@ -3097,7 +3399,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private float renderSpawnForm(float cx, float cw, float y) {
 		beginFormFooter();
-		boolean busy = AreaGuiStore.isBusy();
+		boolean busy = AreaGuiStore.showsBusy();
 		if (state == null) {
 			return y;
 		}
@@ -3162,7 +3464,7 @@ public final class AreaGuiScreen extends Screen {
 		if (op == null || state == null) {
 			return y;
 		}
-		boolean busy = AreaGuiStore.isBusy();
+		boolean busy = AreaGuiStore.showsBusy();
 		List<UUID> targets = resolveScope();
 		boolean danger = confirmDanger(op);
 		int accent = danger ? AreaGuiTheme.DANGER : AreaGuiTheme.ACCENT;
@@ -3254,8 +3556,7 @@ public final class AreaGuiScreen extends Screen {
 		float textH = lines.size() * 10F - 1F;
 		float boxH = textH + 14F;
 		int bg = danger ? AreaGuiTheme.DANGER_SOFT : GuiDraw.mix(AreaGuiTheme.PANEL_INSET, AreaGuiTheme.INFO, 0.12F);
-		int border = danger ? AreaGuiTheme.DANGER_BORDER : GuiDraw.mix(AreaGuiTheme.BORDER, AreaGuiTheme.INFO, 0.35F);
-		bordered(x, y, w, boxH, AreaGuiTheme.CARD_RADIUS, bg, border);
+		box(x, y, w, boxH, AreaGuiTheme.CARD_RADIUS, bg);
 		icon(danger ? UiIcon.WARNING : UiIcon.INFO, x + 8F, y + 8F, danger ? AreaGuiTheme.DANGER : AreaGuiTheme.INFO);
 		float ty = y + 8F;
 		int color = danger ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_SECONDARY;
@@ -3267,7 +3568,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void renderFormFooter(float cx, float cw, float contentBottom, LeftMode mode, boolean closing) {
-		boolean busy = AreaGuiStore.isBusy();
+		boolean busy = AreaGuiStore.showsBusy();
 		float footerY = contentBottom - AreaGuiTheme.CONTROL_HEIGHT;
 		float msgY = footerY - 12F;
 		String status = formStatus;

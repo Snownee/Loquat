@@ -5,50 +5,44 @@ package snownee.loquat.client.gui;
  * colour, size and duration from here instead of introducing local magic numbers.
  */
 public final class AreaGuiTheme {
-	// Surfaces. Panels are translucent enough to keep the world readable, but opaque enough to hold text.
-	public static final int PANEL = 0xEC12161C;
-	public static final int PANEL_RAISED = 0xF0171C24;
-	public static final int PANEL_INSET = 0xE60C1015;
-	public static final int CARD = 0xD91B2129;
-	public static final int CARD_HOVER = 0xEB242C37;
-	public static final int CARD_FOCUSED = 0xF027313D;
-	public static final int CARD_DISABLED = 0x99161B21;
-	public static final int CONTROL = 0xE6212832;
-	public static final int CONTROL_HOVER = 0xF22A3440;
-	public static final int CONTROL_PRESSED = 0xFF323E4C;
-	public static final int CONTROL_DISABLED = 0x991A2028;
+	// Surfaces. A deep slate palette: each layer is separated by value and a soft shadow instead of an outline.
+	// Panels stay translucent enough to keep the world readable, but opaque enough to hold text.
+	public static final int PANEL = 0xF2182433;
+	public static final int PANEL_RAISED = 0xFA202E40;
+	public static final int PANEL_INSET = 0xEB0F1824;
+	public static final int CARD = 0xEB212E3F;
+	public static final int CARD_HOVER = 0xF82B3A4E;
+	public static final int CARD_FOCUSED = 0xFC2D3E54;
+	public static final int CARD_DISABLED = 0x99192330;
+	public static final int CONTROL = 0xF2283749;
+	public static final int CONTROL_HOVER = 0xFC32445A;
+	public static final int CONTROL_PRESSED = 0xFF3A4E67;
+	public static final int CONTROL_DISABLED = 0x991B2635;
 
-	// Lines and shadows.
-	public static final int BORDER = 0x24FFFFFF;
-	public static final int BORDER_STRONG = 0x45FFFFFF;
-	public static final int BORDER_FAINT = 0x14FFFFFF;
-	public static final int DIVIDER = 0x1FFFFFFF;
-	public static final int SHADOW = 0x0C000000;
-	public static final int HIGHLIGHT = 0x12FFFFFF;
+	// Shadows and quiet tonal accents.
+	public static final int SHADOW = 0xFF000000;
+	public static final int SCROLL_TRACK = 0x14FFFFFF;
 
 	// Text.
-	public static final int TEXT = 0xFFF3F6F9;
-	public static final int TEXT_SECONDARY = 0xFFAEB9C6;
-	public static final int TEXT_MUTED = 0xFF7D8997;
-	public static final int TEXT_DISABLED = 0xFF59636E;
-	public static final int TEXT_ON_ACCENT = 0xFF102314;
+	public static final int TEXT = 0xFFF1F5F9;
+	public static final int TEXT_SECONDARY = 0xFFB3C1D1;
+	public static final int TEXT_MUTED = 0xFF8192A6;
+	public static final int TEXT_DISABLED = 0xFF546377;
+	public static final int TEXT_ON_ACCENT = 0xFF152231;
 
-	// Semantics. Accent matches the selected outline colour used by the world renderer.
-	public static final int ACCENT = 0xFFB4FFB4;
-	public static final int ACCENT_STRONG = 0xFF8DEC9C;
-	public static final int ACCENT_SOFT = 0x33B4FFB4;
-	public static final int ACCENT_SOFT_HOVER = 0x4AB4FFB4;
-	// Control borders stay neutral: green is reserved for accent fills, icons and selected-area colours, so a
-	// clicked/focused control never grows a green outline. These are deliberately not hue-shifted by ACCENT.
-	public static final int ACCENT_BORDER = 0x80E8EEF5;
-	public static final int DANGER = 0xFFFF7F76;
-	public static final int DANGER_SOFT = 0x33FF7F76;
-	public static final int DANGER_SOFT_HOVER = 0x4DFF7F76;
-	public static final int DANGER_BORDER = 0x8CFF7F76;
-	public static final int SUCCESS = 0xFF86E3A0;
-	public static final int WARNING = 0xFFF3C66B;
-	public static final int INFO = 0xFF8CC8FF;
-	public static final int FOCUS_RING = 0xB3F2F5F8;
+	// Semantics. The cool frost accent carries selection and primary emphasis; per-area outline colours stay
+	// on their own cards and swatches so the interface itself reads as one restrained blue-grey palette.
+	public static final int ACCENT = 0xFFD8E5F3;
+	public static final int ACCENT_STRONG = 0xFFF4F8FD;
+	public static final int ACCENT_SOFT = 0x33D8E5F3;
+	public static final int ACCENT_SOFT_HOVER = 0x52D8E5F3;
+	public static final int DANGER = 0xFFFF8B82;
+	public static final int DANGER_SOFT = 0x3DFF8B82;
+	public static final int DANGER_SOFT_HOVER = 0x52FF8B82;
+	public static final int SUCCESS = 0xFF8EDBA7;
+	public static final int WARNING = 0xFFF2C879;
+	public static final int INFO = 0xFF8DC5F4;
+	public static final int FOCUS_RING = 0xFFE6EEF8;
 
 	public static final int BLACK = 0xFF000000;
 	public static final int WHITE = 0xFFFFFFFF;
@@ -58,15 +52,15 @@ public final class AreaGuiTheme {
 	public static final int PANEL_PADDING = 14;
 	public static final int RIGHT_PANEL_PADDING = 8;
 	public static final int PANEL_GAP = 10;
-	public static final int RIGHT_PANEL_WIDTH = 292;
+	public static final int RIGHT_PANEL_WIDTH = 240;
 	public static final int LEFT_PANEL_WIDTH = 362;
 	public static final int PANEL_RADIUS = 8;
 	public static final int CARD_RADIUS = 6;
 	public static final int CONTROL_RADIUS = 6;
 	public static final int CONTROL_HEIGHT = 28;
 	public static final int SMALL_CONTROL_HEIGHT = 22;
-	public static final int CARD_HEIGHT = 40;
-	public static final int CARD_GAP = 4;
+	public static final int CARD_HEIGHT = 42;
+	public static final int CARD_GAP = 6;
 	public static final int HEADER_HEIGHT = 44;
 	public static final int FOOTER_HEIGHT = 48;
 	public static final int SCROLLBAR_WIDTH = 3;
@@ -79,6 +73,9 @@ public final class AreaGuiTheme {
 	public static final float PANEL_SLIDE = 18F;
 	public static final float TOAST_LIFETIME = 3400F;
 	public static final float TOAST_FADE = 180F;
+	public static final float TOAST_WIDTH = 220F;
+	public static final float TOAST_HEIGHT = 26F;
+	public static final float TOAST_GAP = 4F;
 
 	private AreaGuiTheme() {
 	}

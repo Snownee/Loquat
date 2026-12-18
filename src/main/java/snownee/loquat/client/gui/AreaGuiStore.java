@@ -24,11 +24,15 @@ import snownee.loquat.network.CAreaGuiRequestPacket;
 final class AreaGuiStore {
 	private static final long HINT_THROTTLE_MS = 1400L;
 	private static final long STATE_RETRY_MS = 4000L;
+	// Fast local/free actions often answer within a frame or two. Showing the pending state for that single
+	// frame reads as a flicker, so the UI only switches to busy once the response is actually overdue.
+	private static final long BUSY_FEEDBACK_DELAY_MS = 220L;
 
 	private static long nextRequestId = 1L;
 	private static long stateRequestId;
 	private static long stateRequestSentAt;
 	private static long actionRequestId;
+	private static long actionSentAt;
 	@Nullable
 	private static AreaGuiState lastState;
 	@Nullable
@@ -229,6 +233,7 @@ final class AreaGuiStore {
 		stateInFlight = false;
 		stateRequestId = 0L;
 		actionRequestId = nextRequestId++;
+		actionSentAt = Util.getMillis();
 		pendingAction = action;
 		pendingActionScreen = activeScreen;
 		KPacketSender.sendToServer(new CAreaGuiActionPacket(actionRequestId, action));
@@ -242,6 +247,14 @@ final class AreaGuiStore {
 
 	static boolean isBusy() {
 		return pendingAction != null;
+	}
+
+	/**
+	 * Whether the pending action has been outstanding long enough that the UI should visibly disable itself.
+	 * Input is still locked by {@link #isBusy()}; this only delays the disabled styling and spinners.
+	 */
+	static boolean showsBusy() {
+		return pendingAction != null && Util.getMillis() - actionSentAt >= BUSY_FEEDBACK_DELAY_MS;
 	}
 
 	@Nullable

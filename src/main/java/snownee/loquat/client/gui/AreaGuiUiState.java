@@ -14,8 +14,9 @@ import snownee.loquat.Loquat;
 
 /**
  * Small client-local state kept between workbench sessions: which side panels were open, the focused area, list
- * scrolling, search text and the dismissed first-run tip. Transient dialogs (forms/confirmations) are intentionally
- * not restored; closing while one is open restores its stable parent view instead.
+ * scrolling, search text, the dismissed first-run tip and the pointer position at the previous close. Transient
+ * dialogs (forms/confirmations) are intentionally not restored; closing while one is open restores its stable parent
+ * view instead.
  */
 final class AreaGuiUiState {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -33,6 +34,9 @@ final class AreaGuiUiState {
 	float rightScroll;
 	float leftScroll;
 	boolean tipDismissed;
+	// Logical GUI coordinates of the pointer when the workbench was last closed. Negative means "not recorded yet".
+	double mouseX = -1.0;
+	double mouseY = -1.0;
 
 	static AreaGuiUiState load() {
 		Path path = path();

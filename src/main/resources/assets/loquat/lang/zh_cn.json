@@ -164,6 +164,8 @@
 	"loquat.gui.restrictions.targetRequired": "请输入目标",
 	"loquat.gui.restrictions.globalTarget": "全局",
 	"loquat.gui.restrictions.behaviors": "限制行为",
+	"loquat.gui.restrictions.allowed": "不启用限制",
+	"loquat.gui.restrictions.restricted": "启用限制",
 	"loquat.gui.restrictions.caption.global": "全局规则对所有玩家生效；关闭的行为在全局范围内允许。",
 	"loquat.gui.restrictions.caption.player": "对玩家而言，关闭的行为继承全局规则。",
 	"loquat.gui.spawn.spawner": "生成器",

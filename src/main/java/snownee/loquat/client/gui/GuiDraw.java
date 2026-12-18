@@ -31,39 +31,41 @@ public final class GuiDraw {
 		graphics.fill(ix, iy + r, ix + width, iy + height - r, color);
 	}
 
-	public static void borderedRounded(
+	/**
+	 * Soft, slightly downward shadow made of a few translucent layers. Only the panel itself receives a shadow;
+	 * the rest of the screen is never dimmed or blurred.
+	 */
+	public static void shadow(GuiGraphicsExtractor graphics, float x, float y, int width, int height, float radius) {
+		shadow(graphics, x, y, width, height, radius, 1F, 6);
+	}
+
+	public static void shadow(GuiGraphicsExtractor graphics, float x, float y, int width, int height, float radius, float alpha) {
+		shadow(graphics, x, y, width, height, radius, alpha, 6);
+	}
+
+	public static void shadow(
 			GuiGraphicsExtractor graphics,
 			float x,
 			float y,
 			int width,
 			int height,
 			float radius,
-			int fill,
-			int border
+			float alpha,
+			int layers
 	) {
-		fillRounded(graphics, x, y, width, height, radius, border);
-		fillRounded(graphics, x + 1, y + 1, width - 2, height - 2, Math.max(0, radius - 1), fill);
-	}
-
-	/**
-	 * Soft shadow made of a few translucent layers. Only the panel itself receives a shadow; the rest of the
-	 * screen is never dimmed or blurred.
-	 */
-	public static void shadow(GuiGraphicsExtractor graphics, float x, float y, int width, int height, float radius) {
-		shadow(graphics, x, y, width, height, radius, 1F);
-	}
-
-	public static void shadow(GuiGraphicsExtractor graphics, float x, float y, int width, int height, float radius, float alpha) {
-		int shadow = mulAlpha(AreaGuiTheme.SHADOW, alpha);
-		for (int spread = 4; spread >= 1; spread--) {
+		if (alpha <= 0F || layers <= 0) {
+			return;
+		}
+		for (int spread = layers; spread >= 1; spread--) {
+			float offsetY = 1.5F + spread * 0.65F;
 			fillRounded(
 					graphics,
 					x - spread,
-					y - spread + 2,
+					y - spread + offsetY,
 					width + spread * 2,
 					height + spread * 2,
 					radius + spread,
-					shadow);
+					withAlpha(AreaGuiTheme.SHADOW, alpha * 0.055F));
 		}
 	}
 
@@ -88,31 +90,12 @@ public final class GuiDraw {
 		if (alpha <= 0F) {
 			return;
 		}
-		shadow(graphics, x, y, width, height, radius, alpha);
-		borderedRounded(
-				graphics,
-				x,
-				y,
-				width,
-				height,
-				radius,
-				mulAlpha(fill, alpha),
-				mulAlpha(AreaGuiTheme.BORDER_STRONG, alpha));
-		float radiusInt = radius - 1;
-		int ix = Math.round(x) + 1;
-		int iy = Math.round(y) + 1;
-		int r = Math.min(Math.round(radiusInt), (width - 2) / 2);
-		if (r > 0 && width > 2 * r + 8) {
-			graphics.fill(ix + r, iy, ix + width - 2 - r, iy + 1, mulAlpha(AreaGuiTheme.HIGHLIGHT, alpha));
-		}
+		shadow(graphics, x, y, width, height, radius, alpha, 7);
+		fillRounded(graphics, x, y, width, height, radius, mulAlpha(fill, alpha));
 	}
 
 	public static void inset(GuiGraphicsExtractor graphics, float x, float y, int width, int height, int fill) {
-		borderedRounded(graphics, x, y, width, height, AreaGuiTheme.CARD_RADIUS, fill, AreaGuiTheme.BORDER);
-	}
-
-	public static void divider(GuiGraphicsExtractor graphics, float x, float y, int width) {
-		graphics.fill(Math.round(x), Math.round(y), Math.round(x) + width, Math.round(y) + 1, AreaGuiTheme.DIVIDER);
+		fillRounded(graphics, x, y, width, height, AreaGuiTheme.CARD_RADIUS, fill);
 	}
 
 	public static int text(GuiGraphicsExtractor graphics, Font font, String text, int x, int y, int color) {
@@ -141,6 +124,28 @@ public final class GuiDraw {
 			return "";
 		}
 		return font.plainSubstrByWidth(text, available) + ellipsis;
+	}
+
+	public static String truncateBold(Font font, String text, int maxWidth) {
+		if (font.width("§l" + text) <= maxWidth) {
+			return text;
+		}
+		String ellipsis = "...";
+		int available = maxWidth - font.width("§l" + ellipsis);
+		if (available <= 0) {
+			return "";
+		}
+		StringBuilder result = new StringBuilder();
+		for (int i = 0; i < text.length(); ) {
+			int codePoint = text.codePointAt(i);
+			String next = result + new String(Character.toChars(codePoint));
+			if (font.width("§l" + next) > available) {
+				break;
+			}
+			result.appendCodePoint(codePoint);
+			i += Character.charCount(codePoint);
+		}
+		return result + ellipsis;
 	}
 
 	public static int withAlpha(int color, float alpha) {

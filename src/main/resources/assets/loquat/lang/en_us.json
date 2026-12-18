@@ -164,6 +164,8 @@
 	"loquat.gui.restrictions.targetRequired": "Enter a target",
 	"loquat.gui.restrictions.globalTarget": "Global",
 	"loquat.gui.restrictions.behaviors": "Restricted behaviors",
+	"loquat.gui.restrictions.allowed": "Not restricted",
+	"loquat.gui.restrictions.restricted": "Restricted",
 	"loquat.gui.restrictions.caption.global": "Global rules apply to all players. A behavior that is off is allowed globally.",
 	"loquat.gui.restrictions.caption.player": "For a player, a behavior that is off is inherited from the global rules.",
 	"loquat.gui.spawn.spawner": "Spawner",
