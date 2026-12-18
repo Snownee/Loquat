@@ -25,6 +25,10 @@
 		"neoforge.ZombieMixin"
 	],
 	"client": [
+		"client.CameraMixin",
+		"client.GameRendererMixin",
+		"client.GuiMixin",
+		"client.LevelRendererMixin",
 		"client.MultiPlayerGameModeMixin",
 		"client.ScreenMixin"
 	],

@@ -21,6 +21,7 @@ import com.google.common.math.LongMath;
 import net.minecraft.util.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.gizmos.GizmoStyle;
@@ -34,6 +35,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.AreaTypes;
 import snownee.loquat.client.gui.AreaGuiPreview;
+import snownee.loquat.client.gui.AreaGuiScreen;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.AABBArea;
 import snownee.loquat.core.area.Area;
@@ -226,13 +228,16 @@ public class LoquatClient {
 	}
 
 	private void updateAimDrag(LocalPlayer player) {
+		Minecraft minecraft = Minecraft.getInstance();
+		boolean active = minecraft.options.keyUse.isDown()
+				|| minecraft.screen instanceof AreaGuiScreen workbench && workbench.isSelecting();
 		if (!draggingAim) {
-			if (Minecraft.getInstance().options.keyUse.isDown() && outlineMode && aimedArea != null && SelectionManager.isHoldingTool(player)) {
+			if (active && outlineMode && aimedArea != null && SelectionManager.isHoldingTool(player)) {
 				beginAimDrag(player);
 			}
 			return;
 		}
-		if (!Minecraft.getInstance().options.keyUse.isDown() || !outlineMode || !SelectionManager.isHoldingTool(player)) {
+		if (!active || !outlineMode || !SelectionManager.isHoldingTool(player)) {
 			endAimDrag();
 			return;
 		}
@@ -242,7 +247,7 @@ public class LoquatClient {
 		}
 	}
 
-	private void endAimDrag() {
+	public void endAimDrag() {
 		draggingAim = false;
 		dragDeselecting = false;
 		dragVisited.clear();
@@ -251,7 +256,20 @@ public class LoquatClient {
 	private void updateAim(LocalPlayer player, SelectionManager selectionManager, long time, float dt) {
 		Area target = null;
 		if (outlineMode && SelectionManager.isHoldingTool(player)) {
-			target = findAimedArea(Minecraft.getInstance().gameRenderer.getMainCamera(), time);
+			Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+			Screen screen = Minecraft.getInstance().screen;
+			if (screen instanceof AreaGuiScreen workbench) {
+				Vec3 direction = workbench.hoverRayDirection(camera);
+				if (direction != null) {
+					target = findAimedArea(camera.position(), direction, time);
+				}
+			} else {
+				Vector3fc forward = camera.forwardVector();
+				target = findAimedArea(
+						camera.position(),
+						new Vec3(forward.x(), forward.y(), forward.z()),
+						time);
+			}
 		}
 		aimedArea = target;
 		if (target != null) {
@@ -280,10 +298,8 @@ public class LoquatClient {
 	}
 
 	@Nullable
-	private Area findAimedArea(Camera camera, long time) {
-		Vec3 from = camera.position();
-		Vector3fc forward = camera.forwardVector();
-		Vec3 to = from.add(forward.x() * AIM_DISTANCE, forward.y() * AIM_DISTANCE, forward.z() * AIM_DISTANCE);
+	private Area findAimedArea(Vec3 from, Vec3 direction, long time) {
+		Vec3 to = from.add(direction.scale(AIM_DISTANCE));
 		Area nearest = null;
 		double nearestDist = Double.MAX_VALUE;
 		for (RenderDebugData data : normalOutlines.values()) {

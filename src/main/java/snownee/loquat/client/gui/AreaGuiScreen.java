@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -33,6 +34,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.client.AreaOutlineColors;
+import snownee.loquat.client.LoquatClient;
 import snownee.loquat.client.LoquatClientConfig;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.select.SelectionManager;
@@ -268,6 +270,7 @@ public final class AreaGuiScreen extends Screen {
 	@Nullable
 	private Runnable defaultEnterAction;
 	private boolean preeditActive;
+	private boolean selecting;
 
 	// Layout rectangles (logical pixels) of the most recent frame.
 	private int rightX;
@@ -303,6 +306,12 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	@Override
+	public void added() {
+		super.added();
+		AreaGuiCamera.start(Minecraft.getInstance());
+	}
+
+	@Override
 	public boolean shouldCloseOnEsc() {
 		return false;
 	}
@@ -333,10 +342,13 @@ public final class AreaGuiScreen extends Screen {
 			return;
 		}
 		Set<UUID> selected = SelectionManager.of(player).getSelectedAreas();
-		if (selected.isEmpty()) {
-			closeGui();
-			return;
+		double mouseX = minecraft.mouseHandler.getScaledXPos(minecraft.getWindow());
+		double mouseY = minecraft.mouseHandler.getScaledYPos(minecraft.getWindow());
+		if (selecting && !minecraft.isWindowActive()) {
+			endSelectionDrag();
 		}
+		boolean canWalk = activeInput == null && (AreaGuiCamera.isCapturing() || !isOverUi(mouseX, mouseY));
+		AreaGuiCamera.tick(minecraft, canWalk);
 		if (state != null) {
 			Set<UUID> snapshotIds = new HashSet<>();
 			for (AreaGuiState.AreaEntry entry : state.areas()) {
@@ -364,10 +376,6 @@ public final class AreaGuiScreen extends Screen {
 		cleanup();
 	}
 
-	void closeFromStore() {
-		onClose();
-	}
-
 	void closeFromDisconnect() {
 		// The disconnect flow replaces the screen itself; only the client state and preview must be dropped here.
 		cleanup();
@@ -385,6 +393,8 @@ public final class AreaGuiScreen extends Screen {
 			return;
 		}
 		closed = true;
+		endSelectionDrag();
+		AreaGuiCamera.stop();
 		saveUiState();
 		activeInput = null;
 		hoveredCard = null;
@@ -659,6 +669,14 @@ public final class AreaGuiScreen extends Screen {
 		focusedId = null;
 		resetScroll("left");
 		syncPreview();
+	}
+
+	private void togglePaletteAll() {
+		if (leftMode == LeftMode.PALETTE) {
+			closeLeft();
+		} else {
+			openPaletteAll();
+		}
 	}
 
 	private void restorePalette() {
@@ -1139,6 +1157,12 @@ public final class AreaGuiScreen extends Screen {
 			closeGui();
 			return true;
 		}
+		if (AreaGuiCamera.isCapturing() || AreaGuiCamera.isPanning()) {
+			if (event.isEscape()) {
+				AreaGuiCamera.cancelDrags();
+			}
+			return true;
+		}
 		if (event.isEscape()) {
 			if (leftMode != LeftMode.NONE) {
 				closeLeft();
@@ -1250,10 +1274,42 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return false;
 		}
+		if (AreaGuiCamera.isCapturing() || AreaGuiCamera.isPanning()) {
+			return true;
+		}
 		lastMouseX = event.x();
 		lastMouseY = event.y();
 		keyboardFocusVisible = false;
-		if (event.button() != 0) {
+		int button = event.button();
+		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !isOverUi(event.x(), event.y())) {
+			endSelectionDrag();
+			activeInput = null;
+			focusedId = null;
+			AreaGuiCamera.beginCapture();
+			return true;
+		}
+		if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+			if (isOverUi(event.x(), event.y())) {
+				return true;
+			}
+			endSelectionDrag();
+			activeInput = null;
+			focusedId = null;
+			AreaGuiCamera.beginPan();
+			return true;
+		}
+		if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+			if (!isOverUi(event.x(), event.y()) && !selecting) {
+				activeInput = null;
+				focusedId = null;
+				selecting = true;
+				if (!LoquatClient.get().isOutlineMode()) {
+					LoquatClient.get().requestOutlineMode();
+				}
+			}
+			return true;
+		}
+		if (button != 0) {
 			return true;
 		}
 		double px = event.x();
@@ -1302,12 +1358,28 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	@Override
+	public void mouseMoved(double x, double y) {
+		if (closed || !AreaGuiCamera.isCapturing()) {
+			return;
+		}
+		var mouse = minecraft.mouseHandler;
+		AreaGuiCamera.look(mouse.getXVelocity(), mouse.getYVelocity());
+	}
+
+	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
 		if (closed) {
 			return false;
 		}
+		if (AreaGuiCamera.isCapturing()) {
+			return true;
+		}
 		lastMouseX = event.x();
 		lastMouseY = event.y();
+		if (AreaGuiCamera.isPanning()) {
+			AreaGuiCamera.pan(dragX, dragY, minecraft.gameRenderer.getMainCamera().getFov(), height);
+			return true;
+		}
 		if (scrollDrag == null) {
 			return false;
 		}
@@ -1324,6 +1396,26 @@ public final class AreaGuiScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
+		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && selecting) {
+			endSelectionDrag();
+			return true;
+		}
+		if (AreaGuiCamera.isCapturing()) {
+			if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+				AreaGuiCamera.endCapture();
+			}
+			return true;
+		}
+		if (AreaGuiCamera.isPanning()) {
+			if (event.button() == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+				AreaGuiCamera.endPan();
+			}
+			if (!closed) {
+				lastMouseX = event.x();
+				lastMouseY = event.y();
+			}
+			return true;
+		}
 		if (!closed) {
 			lastMouseX = event.x();
 			lastMouseY = event.y();
@@ -1352,6 +1444,10 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return false;
 		}
+		if (AreaGuiCamera.isCapturing()) {
+			AreaGuiCamera.zoom(scrollY);
+			return true;
+		}
 		lastMouseX = x;
 		lastMouseY = y;
 		float delta = (float) -scrollY * 28F;
@@ -1365,7 +1461,68 @@ public final class AreaGuiScreen extends Screen {
 			st.target = clamp(st.target + delta, 0F, st.max);
 			return true;
 		}
+		if (scrollY != 0.0D) {
+			AreaGuiCamera.zoom(scrollY);
+			return true;
+		}
 		return false;
+	}
+
+	public boolean isSelecting() {
+		return selecting;
+	}
+
+	private void endSelectionDrag() {
+		if (!selecting) {
+			return;
+		}
+		selecting = false;
+		LoquatClient.get().endAimDrag();
+	}
+
+	private boolean isOverUi(double px, double py) {
+		if ((leftMode != LeftMode.NONE || leftProgress > 0.002F) && leftW > 0) {
+			float leftEdge = leftX - (1F - leftProgress) * AreaGuiTheme.PANEL_SLIDE;
+			if (px >= leftEdge && px < leftEdge + leftW && py >= leftY && py < leftY + leftH) {
+				return true;
+			}
+		}
+		if (rightW > 0) {
+			float rightEdge = rightX + (1F - introProgress) * AreaGuiTheme.PANEL_SLIDE;
+			if (px >= rightEdge && px < rightEdge + rightW && py >= rightY && py < rightY + rightH) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	@Nullable
+	public Vec3 hoverRayDirection(Camera camera) {
+		if (closed || AreaGuiCamera.isCapturing()) {
+			return null;
+		}
+		Minecraft minecraft = Minecraft.getInstance();
+		var window = minecraft.getWindow();
+		double mouseX = minecraft.mouseHandler.getScaledXPos(window);
+		double mouseY = minecraft.mouseHandler.getScaledYPos(window);
+		if (isOverUi(mouseX, mouseY)) {
+			return null;
+		}
+		double guiWidth = window.getGuiScaledWidth();
+		double guiHeight = window.getGuiScaledHeight();
+		float tanHalfFov = (float) Math.tan(Math.toRadians(camera.getFov()) / 2.0D);
+		double aspect = (double) window.getWidth() / window.getHeight();
+		double normalizedX = mouseX / guiWidth * 2.0D - 1.0D;
+		double normalizedY = 1.0D - mouseY / guiHeight * 2.0D;
+		double rightScale = normalizedX * tanHalfFov * aspect;
+		double upScale = normalizedY * tanHalfFov;
+		var forward = camera.forwardVector();
+		var left = camera.leftVector();
+		var up = camera.upVector();
+		return new Vec3(
+				forward.x() - left.x() * rightScale + up.x() * upScale,
+				forward.y() - left.y() * rightScale + up.y() * upScale,
+				forward.z() - left.z() * rightScale + up.z() * upScale).normalize();
 	}
 
 	private void cycleFocus(boolean backward) {
@@ -1478,8 +1635,9 @@ public final class AreaGuiScreen extends Screen {
 
 	private void renderFrameSetup(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		g = graphics;
-		mx = mouseX;
-		my = mouseY;
+		boolean captured = AreaGuiCamera.isCapturing();
+		mx = captured ? -1 : mouseX;
+		my = captured ? -1 : mouseY;
 		long realNow = Util.getMillis();
 		if (lastFrameAt == 0L) {
 			lastFrameAt = realNow - 16L;
@@ -1530,8 +1688,10 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return;
 		}
-		lastMouseX = mouseX;
-		lastMouseY = mouseY;
+		if (!AreaGuiCamera.isCapturing()) {
+			lastMouseX = mouseX;
+			lastMouseY = mouseY;
+		}
 		renderFrameSetup(graphics, mouseX, mouseY);
 		renderRightPanel();
 		if (leftMode != LeftMode.NONE || leftProgress > 0.002F) {
@@ -1539,9 +1699,40 @@ public final class AreaGuiScreen extends Screen {
 		}
 		layerAlpha = 1F;
 		suppressHits = false;
-		toasts.render(graphics, font, width, now, dt);
+		toasts.render(graphics, font, width, mx, my, now, dt);
+		renderCameraHint();
 		syncPreview();
 		drawTooltip();
+	}
+
+	private void renderCameraHint() {
+		if (g == null || AreaGuiCamera.isCapturing() || AreaGuiCamera.isPanning()) {
+			return;
+		}
+		float leftEdge = (leftMode != LeftMode.NONE || leftProgress > 0.002F)
+				? leftX - (1F - leftProgress) * AreaGuiTheme.PANEL_SLIDE + leftW
+				: 0F;
+		float rightEdge = rightW > 0 ? rightX + (1F - introProgress) * AreaGuiTheme.PANEL_SLIDE : width;
+		float available = rightEdge - leftEdge;
+		if (available <= 24F) {
+			return;
+		}
+		String text = tr("loquat.gui.camera.hint");
+		int textWidth = font.width(text);
+		if (textWidth + 16F > available) {
+			text = tr("loquat.gui.camera.hint.short");
+			textWidth = font.width(text);
+			if (textWidth + 16F > available) {
+				return;
+			}
+		}
+		float centerX = (leftEdge + rightEdge) / 2F;
+		float pillW = textWidth + 16F;
+		float pillH = 14F;
+		float x = Math.round(centerX - pillW / 2F);
+		float y = Math.round(height - 42F - pillH);
+		GuiDraw.fillRounded(g, x, y, Math.round(pillW), Math.round(pillH), 5F, AreaGuiTheme.PANEL_INSET);
+		g.text(font, text, Math.round(centerX - textWidth / 2F), Math.round(y + 3F), AreaGuiTheme.TEXT_MUTED);
 	}
 
 	private void drawTooltip() {
@@ -2187,7 +2378,9 @@ public final class AreaGuiScreen extends Screen {
 			updateScroll(listScroll, 0F, listH);
 		} else {
 			if (filtered.isEmpty()) {
-				textCentered(tr("loquat.gui.empty.search"), listX + listW / 2F, listY + 24F, AreaGuiTheme.TEXT_MUTED);
+				String emptyKey = state.areas().isEmpty() ? "loquat.gui.msg.noAreas" : "loquat.gui.empty.search";
+				float emptyY = listY + (listH - font.lineHeight) / 2F;
+				textCentered(tr(emptyKey), listX + listW / 2F, emptyY, AreaGuiTheme.TEXT_MUTED);
 				updateScroll(listScroll, 0F, listH);
 				pendingRightScroll = Float.NaN;
 			} else {
@@ -2232,19 +2425,19 @@ public final class AreaGuiScreen extends Screen {
 			opsTip = List.of(tc("loquat.gui.reason.pending"));
 		}
 		drawButton(
-				"right:operations",
+				"right:actions",
 				cx,
 				footerTop + 5F,
 				cw,
 				AreaGuiTheme.CONTROL_HEIGHT,
-				tr("loquat.gui.button.operations"),
+				tr("loquat.gui.button.actions"),
 				UiIcon.MORE,
 				compact ? null : tr("loquat.gui.hint.ctrlK"),
 				STYLE_PRIMARY,
 				opsEnabled,
 				false,
 				opsTip,
-				this::openPaletteAll);
+				this::togglePaletteAll);
 		textCentered(tr("loquat.gui.legend"), cx + cw / 2F, footerTop + 36F, AreaGuiTheme.TEXT_MUTED);
 
 		layerAlpha = 1F;

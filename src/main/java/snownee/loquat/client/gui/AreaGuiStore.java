@@ -22,7 +22,6 @@ import snownee.loquat.network.CAreaGuiRequestPacket;
  * Nothing here is persistent; everything is rebuilt from server snapshots.
  */
 final class AreaGuiStore {
-	private static final long HINT_THROTTLE_MS = 1400L;
 	private static final long STATE_RETRY_MS = 4000L;
 	// Fast local/free actions often answer within a frame or two. Showing the pending state for that single
 	// frame reads as a flicker, so the UI only switches to busy once the response is actually overdue.
@@ -45,7 +44,6 @@ final class AreaGuiStore {
 	private static Set<UUID> lastRequestedSelection;
 	private static boolean stateInFlight;
 	private static boolean pendingOpen;
-	private static long lastHintAt;
 
 	private AreaGuiStore() {
 	}
@@ -60,15 +58,6 @@ final class AreaGuiStore {
 			return;
 		}
 		if (!SelectionManager.isHoldingTool(player)) {
-			return;
-		}
-		Set<UUID> selected = SelectionManager.of(player).getSelectedAreas();
-		if (selected.isEmpty()) {
-			long now = Util.getMillis();
-			if (now - lastHintAt >= HINT_THROTTLE_MS) {
-				lastHintAt = now;
-				player.sendOverlayMessage(Component.translatable("loquat.gui.hint.selectFirst"));
-			}
 			return;
 		}
 		openScreen();
@@ -99,11 +88,6 @@ final class AreaGuiStore {
 			return;
 		}
 		Set<UUID> selected = SelectionManager.of(player).getSelectedAreas();
-		if (selected.isEmpty()) {
-			pendingOpen = false;
-			stateInFlight = false;
-			return;
-		}
 		if (!stateInFlight
 				|| !selected.equals(lastRequestedSelection)
 				|| Util.getMillis() - stateRequestSentAt >= STATE_RETRY_MS) {
@@ -125,10 +109,6 @@ final class AreaGuiStore {
 			if (player == null || minecraft.screen != null || !SelectionManager.isHoldingTool(player)) {
 				return;
 			}
-			if (state.areas().isEmpty()) {
-				notifyOverlay(Component.translatable("loquat.gui.msg.noAreas"));
-				return;
-			}
 			screen = new AreaGuiScreen();
 			activeScreen = screen;
 			minecraft.setScreen(screen);
@@ -138,12 +118,7 @@ final class AreaGuiStore {
 		if (screen == null || Minecraft.getInstance().screen != screen) {
 			return;
 		}
-		if (state.areas().isEmpty()) {
-			screen.closeFromStore();
-			notifyOverlay(Component.translatable("loquat.gui.msg.noAreas"));
-		} else {
-			screen.onSnapshot(state);
-		}
+		screen.onSnapshot(state);
 	}
 
 	static void onResult(long requestId, AreaGuiResult result, AreaGuiState state) {
@@ -166,11 +141,6 @@ final class AreaGuiStore {
 			// Its result belongs to the old session; refresh the new one instead of applying it to its forms.
 			notifyOverlay(message);
 			requestState(true);
-			return;
-		}
-		if (state.areas().isEmpty()) {
-			screen.closeFromStore();
-			notifyOverlay(message);
 			return;
 		}
 		screen.onActionResult(finished, result, state);

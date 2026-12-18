@@ -14,11 +14,15 @@ import snownee.loquat.client.LoquatClientConfig;
  * controls while visible; each one fades in, stays for its lifetime and fades out on its own schedule.
  */
 final class AreaGuiToasts {
+	private static final float HOVER_ALPHA = 0.4F;
+
 	private static final class Entry {
 		final Component message;
 		final boolean error;
 		final long start;
 		float y = Float.NaN;
+		float drawY;
+		float drawAlpha;
 
 		Entry(Component message, boolean error, long start) {
 			this.message = message;
@@ -37,7 +41,7 @@ final class AreaGuiToasts {
 		entries.clear();
 	}
 
-	void render(GuiGraphicsExtractor graphics, Font font, int screenWidth, long now, float dt) {
+	void render(GuiGraphicsExtractor graphics, Font font, int screenWidth, int mouseX, int mouseY, long now, float dt) {
 		if (entries.isEmpty()) {
 			return;
 		}
@@ -50,6 +54,7 @@ final class AreaGuiToasts {
 		float x = screenWidth - AreaGuiTheme.OUTER_MARGIN - width;
 		float y = AreaGuiTheme.OUTER_MARGIN;
 		float height = AreaGuiTheme.TOAST_HEIGHT;
+		boolean hovered = false;
 		Iterator<Entry> iterator = entries.iterator();
 		while (iterator.hasNext()) {
 			Entry entry = iterator.next();
@@ -71,7 +76,17 @@ final class AreaGuiToasts {
 			} else {
 				entry.y = GuiDraw.approach(entry.y, y, 16F, dt);
 			}
-			float yy = entry.y + offsetY;
+			entry.drawY = entry.y + offsetY;
+			entry.drawAlpha = alpha;
+			if (mouseX >= x && mouseX < x + width && mouseY >= entry.drawY && mouseY < entry.drawY + height) {
+				hovered = true;
+			}
+			y += height + AreaGuiTheme.TOAST_GAP;
+		}
+		float opacity = hovered ? HOVER_ALPHA : 1F;
+		for (Entry entry : entries) {
+			float yy = entry.drawY;
+			float alpha = entry.drawAlpha * opacity;
 			int accent = entry.error ? AreaGuiTheme.DANGER : AreaGuiTheme.SUCCESS;
 			int bg = GuiDraw.withAlpha(GuiDraw.mix(AreaGuiTheme.PANEL_RAISED, accent, 0.14F), alpha);
 			GuiDraw.shadow(graphics, x, yy + 1F, Math.round(width), Math.round(height), AreaGuiTheme.CONTROL_RADIUS, alpha * 0.9F, 5);
@@ -86,7 +101,6 @@ final class AreaGuiToasts {
 					Math.round(x + 24F),
 					Math.round(yy + 9F),
 					GuiDraw.withAlpha(AreaGuiTheme.TEXT, alpha));
-			y += height + AreaGuiTheme.TOAST_GAP;
 		}
 	}
 
