@@ -33,6 +33,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.AreaTypes;
+import snownee.loquat.client.gui.AreaGuiPreview;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.AABBArea;
 import snownee.loquat.core.area.Area;
@@ -191,6 +192,7 @@ public class LoquatClient {
 		updateAimDrag(player);
 		List<PosSelection> selections = selectionManager.getSelections();
 		Map<UUID, RenderDebugData> outlines = highlightOutlines.isEmpty() ? normalOutlines : highlightOutlines;
+		GuiPreviewRenderer.render();
 		if (outlines.isEmpty() && selections.isEmpty() && aimAnimations.isEmpty()) {
 			return;
 		}
@@ -436,6 +438,7 @@ public class LoquatClient {
 		highlightOutlines.clear();
 		aimAnimations.clear();
 		outlineAnimations.clear();
+		AreaGuiPreview.reset();
 		endAimDrag();
 		aimedArea = null;
 		lastFrameTime = -1;

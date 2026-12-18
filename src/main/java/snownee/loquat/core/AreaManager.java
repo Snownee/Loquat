@@ -665,6 +665,10 @@ public class AreaManager extends SavedData {
 		return restrictions.get(playerName);
 	}
 
+	public Map<String, RestrictInstance> getRestrictionInstances() {
+		return Collections.unmodifiableMap(restrictions);
+	}
+
 	public RestrictInstance getOrCreateRestrictInstance(String playerName) {
 		return restrictions.computeIfAbsent(playerName, $ -> {
 			RestrictInstance restrictInstance = new RestrictInstance();

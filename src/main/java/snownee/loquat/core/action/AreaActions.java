@@ -1,0 +1,404 @@
+package snownee.loquat.core.action;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+import org.jetbrains.annotations.Nullable;
+
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.AABB;
+import snownee.loquat.Loquat;
+import snownee.loquat.core.AreaManager;
+import snownee.loquat.core.RestrictInstance;
+import snownee.loquat.core.area.AABBArea;
+import snownee.loquat.core.area.Area;
+import snownee.loquat.core.select.SelectionManager;
+import snownee.loquat.gui.AreaGuiAction;
+import snownee.loquat.gui.AreaGuiResult;
+import snownee.loquat.gui.AreaGuiState;
+import snownee.loquat.network.SOutlineModePacket;
+import snownee.loquat.network.SOutlinesPacket;
+import snownee.loquat.network.SSyncRestrictionPacket;
+import snownee.loquat.network.SSyncSelectionPacket;
+import snownee.loquat.program.PlaceProgram;
+import snownee.loquat.spawner.LycheeCompat;
+import snownee.loquat.spawner.Spawner;
+import snownee.loquat.util.LoquatUtil;
+
+public final class AreaActions {
+	private static final int MAX_RESTRICTION_FLAGS = 15;
+
+	private AreaActions() {
+	}
+
+	public static AreaGuiState snapshot(ServerPlayer player) {
+		ServerLevel level = player.level();
+		AreaManager manager = AreaManager.of(level);
+		List<Area> selected = SelectionManager.of(player).getSelectedAreas(level).toList();
+		Map<UUID, Map<String, Integer>> explicitRestrictions = collectExplicitRestrictions(manager);
+		List<AreaGuiState.AreaEntry> entries = new ArrayList<>(selected.size());
+		for (Area area : selected) {
+			entries.add(entry(manager, area, explicitRestrictions.get(area.getUuid())));
+		}
+		boolean spawnAvailable = Loquat.hasLychee;
+		List<Identifier> spawners = spawnAvailable ? List.copyOf(LycheeCompat.SPAWNERS.ids()) : List.of();
+		List<Identifier> difficulties = spawnAvailable ? List.copyOf(LycheeCompat.DIFFICULTIES.ids()) : List.of();
+		List<String> onlinePlayers = List.copyOf(level.getServer()
+				.getPlayerList()
+				.getPlayers()
+				.stream()
+				.map(ServerPlayer::getScoreboardName)
+				.toList());
+		return new AreaGuiState(
+				manager.getRevision(),
+				List.copyOf(entries),
+				manager.getShowOutlinePlayers().contains(player.getUUID()),
+				List.copyOf(PlaceProgram.LOADER.ids()),
+				spawnAvailable,
+				spawners,
+				difficulties,
+				onlinePlayers,
+				player.getScoreboardName());
+	}
+
+	private static Map<UUID, Map<String, Integer>> collectExplicitRestrictions(AreaManager manager) {
+		Map<UUID, Map<String, Integer>> result = new HashMap<>();
+		for (Map.Entry<String, RestrictInstance> entry : manager.getRestrictionInstances().entrySet()) {
+			String name = entry.getKey();
+			if ("*".equals(name)) {
+				continue;
+			}
+			for (RestrictInstance.Rule rule : entry.getValue().rulesToSerialize()) {
+				if (rule.flags() != 0) {
+					result.computeIfAbsent(rule.uuid(), $ -> new LinkedHashMap<>()).put(name, rule.flags());
+				}
+			}
+		}
+		return result;
+	}
+
+	private static AreaGuiState.AreaEntry entry(AreaManager manager, Area area, @Nullable Map<String, Integer> playerRestrictions) {
+		List<AABB> boxes = area instanceof AABBArea boxArea ? List.copyOf(boxArea.getAabbs()) : List.of(area.getRoughAABB());
+		List<String> tags = List.copyOf(area.getTags());
+		Set<String> zones = Set.copyOf(area.getZones().keySet());
+		int globalRestrictions = restrictionMask(manager.getFallbackRestriction(), area);
+		Map<String, Integer> playerRestrictionsCopy = playerRestrictions == null ? Map.of() : Map.copyOf(playerRestrictions);
+		return new AreaGuiState.AreaEntry(
+				area.getUuid(),
+				area.getOutlineColor() == null ? -1 : area.getOutlineColor(),
+				boxes,
+				tags,
+				zones,
+				globalRestrictions,
+				playerRestrictionsCopy,
+				area.getAttachedData() != null);
+	}
+
+	private static int restrictionMask(RestrictInstance instance, Area area) {
+		int mask = 0;
+		for (RestrictInstance.RestrictBehavior behavior : RestrictInstance.RestrictBehavior.VALUES) {
+			if (instance.isRestricted(area, behavior)) {
+				mask |= 1 << behavior.ordinal();
+			}
+		}
+		return mask;
+	}
+
+	public static AreaGuiResult perform(ServerPlayer player, AreaGuiAction action) {
+		ServerLevel level = player.level();
+		AreaManager manager = AreaManager.of(level);
+		if (action instanceof AreaGuiAction.SetOutlineMode setOutlineMode) {
+			return setOutlineMode(player, manager, setOutlineMode.enabled());
+		}
+		if (action instanceof AreaGuiAction.Spawn spawn) {
+			return spawn(player, level, manager, spawn);
+		}
+		List<Area> areas = resolveTargets(player, manager, targetsOf(action));
+		if (areas == null) {
+			return AreaGuiResult.failure("loquat.gui.error.staleSelection");
+		}
+		return switch (action) {
+			case AreaGuiAction.SetColor setColor -> setColor(manager, areas, setColor.color());
+			case AreaGuiAction.AddTag addTag -> editTag(manager, areas, addTag.tag(), true);
+			case AreaGuiAction.RemoveTag removeTag -> editTag(manager, areas, removeTag.tag(), false);
+			case AreaGuiAction.Unselect ignored -> unselect(player, areas);
+			case AreaGuiAction.Delete ignored -> delete(player, manager, areas);
+			case AreaGuiAction.Empty ignored -> empty(level, areas);
+			case AreaGuiAction.Place place -> place(level, areas, place.program());
+			case AreaGuiAction.ClearEvents ignored -> clearEvents(manager, areas);
+			case AreaGuiAction.ClearRestrictions ignored -> clearRestrictions(level, manager, areas);
+			case AreaGuiAction.SetRestrictions restrictions -> setRestrictions(
+					level,
+					manager,
+					areas,
+					restrictions.player(),
+					restrictions.flags());
+			case AreaGuiAction.SetOutlineMode ignored -> throw new IllegalStateException("Handled above");
+			case AreaGuiAction.Spawn ignored -> throw new IllegalStateException("Handled above");
+		};
+	}
+
+	private static List<UUID> targetsOf(AreaGuiAction action) {
+		return switch (action) {
+			case AreaGuiAction.SetColor a -> a.targets();
+			case AreaGuiAction.AddTag a -> a.targets();
+			case AreaGuiAction.RemoveTag a -> a.targets();
+			case AreaGuiAction.Unselect a -> a.targets();
+			case AreaGuiAction.Delete a -> a.targets();
+			case AreaGuiAction.Empty a -> a.targets();
+			case AreaGuiAction.Place a -> a.targets();
+			case AreaGuiAction.ClearEvents a -> a.targets();
+			case AreaGuiAction.ClearRestrictions a -> a.targets();
+			case AreaGuiAction.SetRestrictions a -> a.targets();
+			case AreaGuiAction.SetOutlineMode ignored -> throw new IllegalArgumentException("Action has no targets");
+			case AreaGuiAction.Spawn ignored -> throw new IllegalArgumentException("Action has no target list");
+		};
+	}
+
+	@Nullable
+	private static List<Area> resolveTargets(ServerPlayer player, AreaManager manager, List<UUID> targetIds) {
+		if (targetIds.isEmpty()) {
+			return null;
+		}
+		Set<UUID> selectedAreas = SelectionManager.of(player).getSelectedAreas();
+		Set<UUID> seen = new HashSet<>();
+		List<Area> areas = new ArrayList<>(targetIds.size());
+		for (UUID uuid : targetIds) {
+			if (!seen.add(uuid)) {
+				continue;
+			}
+			if (!selectedAreas.contains(uuid)) {
+				return null;
+			}
+			Area area = manager.get(uuid);
+			if (area == null) {
+				return null;
+			}
+			areas.add(area);
+		}
+		return areas;
+	}
+
+	private static AreaGuiResult setColor(AreaManager manager, List<Area> areas, int color) {
+		Integer value;
+		if (color == -1) {
+			value = null;
+		} else if (color >= 0 && color <= 0xFFFFFF) {
+			value = color;
+		} else {
+			return AreaGuiResult.failure("loquat.command.invalidColor");
+		}
+		List<Area> changed = new ArrayList<>();
+		for (Area area : areas) {
+			if (!Objects.equals(area.getOutlineColor(), value)) {
+				area.setOutlineColor(value);
+				changed.add(area);
+			}
+		}
+		if (!changed.isEmpty()) {
+			manager.setChanged(changed);
+		}
+		if (changed.isEmpty()) {
+			return AreaGuiResult.failure("loquat.command.nothingChanged");
+		}
+		return AreaGuiResult.success(changed.size(), "loquat.command.color.success", changed.size());
+	}
+
+	private static AreaGuiResult editTag(AreaManager manager, List<Area> areas, String rawTag, boolean add) {
+		String tag = rawTag.trim();
+		if (tag.isEmpty() || tag.length() > 64) {
+			return AreaGuiResult.failure("loquat.gui.error.invalidTag");
+		}
+		List<Area> changed = new ArrayList<>();
+		for (Area area : areas) {
+			boolean modified = add ? area.getTags().add(tag) : area.getTags().remove(tag);
+			if (modified) {
+				changed.add(area);
+			}
+		}
+		if (!changed.isEmpty()) {
+			manager.setChanged(changed);
+		}
+		if (changed.isEmpty()) {
+			return AreaGuiResult.failure("loquat.command.nothingChanged");
+		}
+		return AreaGuiResult.success(changed.size(), "loquat.command.tag.success", changed.size());
+	}
+
+	private static AreaGuiResult unselect(ServerPlayer player, List<Area> areas) {
+		Set<UUID> selectedAreas = SelectionManager.of(player).getSelectedAreas();
+		int count = 0;
+		for (Area area : areas) {
+			if (selectedAreas.remove(area.getUuid())) {
+				count++;
+			}
+		}
+		if (count > 0) {
+			SSyncSelectionPacket.sync(player);
+		}
+		if (count == 0) {
+			return AreaGuiResult.failure("loquat.command.nothingChanged");
+		}
+		return AreaGuiResult.success(count, "loquat.command.unselect.success", count);
+	}
+
+	private static AreaGuiResult setOutlineMode(ServerPlayer player, AreaManager manager, boolean enabled) {
+		Set<UUID> showOutlinePlayers = manager.getShowOutlinePlayers();
+		if (enabled) {
+			SOutlineModePacket.sync(player, true);
+			SOutlinesPacket.outlines(player, Long.MAX_VALUE, false, false, manager.areas());
+			showOutlinePlayers.add(player.getUUID());
+		} else {
+			SOutlineModePacket.sync(player, false);
+			SOutlinesPacket.outlines(player, Long.MIN_VALUE, false, false, manager.areas());
+			showOutlinePlayers.remove(player.getUUID());
+		}
+		return AreaGuiResult.success(
+				1,
+				enabled ? "loquat.gui.outline.enabled" : "loquat.gui.outline.disabled");
+	}
+
+	private static AreaGuiResult delete(ServerPlayer player, AreaManager manager, List<Area> areas) {
+		Set<UUID> selectedAreas = SelectionManager.of(player).getSelectedAreas();
+		int count = 0;
+		boolean selectionChanged = false;
+		for (Area area : areas) {
+			UUID uuid = area.getUuid();
+			if (manager.remove(uuid)) {
+				count++;
+			}
+			if (selectedAreas.remove(uuid)) {
+				selectionChanged = true;
+			}
+		}
+		if (selectionChanged) {
+			SSyncSelectionPacket.sync(player);
+		}
+		if (count == 0) {
+			return AreaGuiResult.failure("loquat.command.nothingChanged");
+		}
+		return AreaGuiResult.success(count, "loquat.command.delete.success", count);
+	}
+
+	private static AreaGuiResult empty(ServerLevel level, List<Area> areas) {
+		int count = 0;
+		for (Area area : areas) {
+			LoquatUtil.emptyBlocks(level, area::allBlockPosIn);
+			count++;
+		}
+		if (count == 0) {
+			return AreaGuiResult.failure("loquat.command.nothingChanged");
+		}
+		return AreaGuiResult.success(count, "loquat.command.empty.success", count);
+	}
+
+	private static AreaGuiResult place(ServerLevel level, List<Area> areas, Identifier programId) {
+		PlaceProgram program = PlaceProgram.LOADER.get(programId);
+		if (program == null) {
+			return AreaGuiResult.failure("loquat.command.programNotFound");
+		}
+		int count = 0;
+		for (Area area : areas) {
+			if (program.place(level, area)) {
+				count++;
+			}
+		}
+		if (count == 0) {
+			return AreaGuiResult.failure("loquat.command.nothingChanged");
+		}
+		return AreaGuiResult.success(count, "loquat.command.place.success", count);
+	}
+
+	private static AreaGuiResult clearEvents(AreaManager manager, List<Area> areas) {
+		int count = manager.clearEvents(areas);
+		if (count == 0) {
+			return AreaGuiResult.failure("loquat.command.nothingChanged");
+		}
+		return AreaGuiResult.success(count, "loquat.command.clear.events.success", count);
+	}
+
+	private static AreaGuiResult clearRestrictions(ServerLevel level, AreaManager manager, List<Area> areas) {
+		int count = manager.clearRestrictions(areas);
+		if (count == 0) {
+			return AreaGuiResult.failure("loquat.command.nothingChanged");
+		}
+		syncRestrictions(level);
+		return AreaGuiResult.success(count, "loquat.command.clear.restrictions.success", count);
+	}
+
+	private static AreaGuiResult setRestrictions(
+			ServerLevel level,
+			AreaManager manager,
+			List<Area> areas,
+			String playerName,
+			int flags) {
+		if (playerName.isBlank() || playerName.length() > 40) {
+			return AreaGuiResult.failure("loquat.gui.error.invalidTarget");
+		}
+		if (flags < 0 || flags > MAX_RESTRICTION_FLAGS) {
+			return AreaGuiResult.failure("loquat.gui.error.invalidRestriction");
+		}
+		RestrictInstance restriction = RestrictInstance.of(level, playerName);
+		int changedFlags = 0;
+		for (Area area : areas) {
+			int before = storedMask(restriction, area);
+			for (RestrictInstance.RestrictBehavior behavior : RestrictInstance.RestrictBehavior.VALUES) {
+				restriction.restrict(area, behavior, (flags & (1 << behavior.ordinal())) != 0);
+			}
+			changedFlags += Integer.bitCount(before ^ flags);
+		}
+		if (changedFlags == 0) {
+			return AreaGuiResult.failure("loquat.command.nothingChanged");
+		}
+		manager.setDirty();
+		syncRestrictions(level);
+		return AreaGuiResult.success(changedFlags, "loquat.command.restrict.success", changedFlags);
+	}
+
+	private static int storedMask(RestrictInstance instance, Area area) {
+		Object2IntMap<Area> rules = instance.getRules();
+		return rules == null ? 0 : rules.getInt(area);
+	}
+
+	private static void syncRestrictions(ServerLevel level) {
+		for (ServerPlayer onlinePlayer : level.getServer().getPlayerList().getPlayers()) {
+			SSyncRestrictionPacket.sync(onlinePlayer);
+		}
+	}
+
+	private static AreaGuiResult spawn(ServerPlayer player, ServerLevel level, AreaManager manager, AreaGuiAction.Spawn spawn) {
+		if (!Loquat.hasLychee) {
+			return AreaGuiResult.failure("loquat.command.lycheeNotInstalled");
+		}
+		UUID target = spawn.target();
+		Set<UUID> selectedAreas = SelectionManager.of(player).getSelectedAreas();
+		if (!selectedAreas.contains(target)) {
+			return AreaGuiResult.failure("loquat.gui.error.staleSelection");
+		}
+		Area area = manager.get(target);
+		if (area == null) {
+			return AreaGuiResult.failure("loquat.gui.error.staleSelection");
+		}
+		Identifier spawnerId = spawn.spawner();
+		Spawner spawner = LycheeCompat.SPAWNERS.get(spawnerId);
+		if (spawner == null) {
+			return AreaGuiResult.failure("loquat.command.spawnerNotExists");
+		}
+		Identifier difficultyId = spawn.difficulty() == null ? spawner.difficulty : spawn.difficulty();
+		if (LycheeCompat.DIFFICULTIES.get(difficultyId) == null) {
+			return AreaGuiResult.failure("loquat.command.difficultyNotExists");
+		}
+		Spawner.spawn(spawnerId, difficultyId, level, area);
+		return AreaGuiResult.success(1, "loquat.command.spawn.success", spawnerId.toString());
+	}
+}

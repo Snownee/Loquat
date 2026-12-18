@@ -3,6 +3,7 @@ package snownee.loquat.util;
 import java.lang.reflect.Type;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -99,6 +100,10 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener<JsonEl
 	@Nullable
 	public T get(Identifier id) {
 		return objects.get(id);
+	}
+
+	public Set<Identifier> ids() {
+		return Set.copyOf(objects.keySet());
 	}
 
 	private CompletableFuture<Suggestions> suggest(CommandContext<SharedSuggestionProvider> context, SuggestionsBuilder builder) {
