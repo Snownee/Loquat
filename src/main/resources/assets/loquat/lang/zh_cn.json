@@ -86,8 +86,6 @@
 	"loquat.gui.scope.single": "1 个区域",
 	"loquat.gui.scope.multiple": "%s 个区域",
 	"loquat.gui.card.center": "中心 %s, %s, %s",
-	"loquat.gui.card.size": "尺寸 %s × %s × %s",
-	"loquat.gui.card.boxes": "盒数：%s",
 	"loquat.gui.card.noTags": "无标签",
 	"loquat.gui.card.unselect": "移出选区",
 	"loquat.gui.details.center": "中心：%s, %s, %s",

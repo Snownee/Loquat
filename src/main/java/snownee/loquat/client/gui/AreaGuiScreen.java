@@ -150,6 +150,21 @@ public final class AreaGuiScreen extends Screen {
 		float offset;
 		float target;
 		float max;
+		float trackX;
+		float trackY;
+		float trackH;
+		float thumbY;
+		float thumbH;
+		boolean scrollable;
+
+		boolean containsScrollbar(double px, double py) {
+			if (!scrollable) {
+				return false;
+			}
+			float hitW = AreaGuiTheme.SCROLLBAR_WIDTH + 8F;
+			float centerX = trackX + AreaGuiTheme.SCROLLBAR_WIDTH / 2F;
+			return px >= centerX - hitW / 2F && px < centerX + hitW / 2F && py >= trackY && py < trackY + trackH;
+		}
 	}
 
 	// ---- Persistent view state -------------------------------------------------------------------
@@ -188,6 +203,7 @@ public final class AreaGuiScreen extends Screen {
 	private boolean tipDismissed;
 	private float pendingRightScroll = Float.NaN;
 	private float pendingLeftScroll = Float.NaN;
+	private double animClock;
 
 	private final TextInput searchInput = new TextInput(64, TextInput::plainChar);
 	private final TextInput paletteSearch = new TextInput(48, TextInput::plainChar);
@@ -234,6 +250,9 @@ public final class AreaGuiScreen extends Screen {
 	private String focusedId;
 	@Nullable
 	private TextInput activeInput;
+	@Nullable
+	private ScrollState scrollDrag;
+	private float scrollDragGrab;
 	private boolean keyboardFocusVisible;
 	@Nullable
 	private Runnable enterAction;
@@ -246,6 +265,7 @@ public final class AreaGuiScreen extends Screen {
 	private int rightY;
 	private int rightW;
 	private int rightH;
+	private float rightPanelHeight = -1F;
 	private int leftX;
 	private int leftY;
 	private int leftW;
@@ -671,7 +691,7 @@ public final class AreaGuiScreen extends Screen {
 		if (leftTarget != target) {
 			leftAnimFrom = leftProgress;
 			leftAnimTo = target;
-			leftAnimStart = Util.getMillis();
+			leftAnimStart = now;
 			leftTarget = target;
 		}
 	}
@@ -947,7 +967,7 @@ public final class AreaGuiScreen extends Screen {
 	private void showToast(Component message, boolean error) {
 		toastText = message;
 		toastError = error;
-		toastStart = Util.getMillis();
+		toastStart = now;
 	}
 
 	@Nullable
@@ -1159,6 +1179,21 @@ public final class AreaGuiScreen extends Screen {
 		}
 		double px = event.x();
 		double py = event.y();
+		ScrollState bar = scrollbarAt(px, py);
+		if (bar != null) {
+			activeInput = null;
+			scrollDrag = bar;
+			if (py >= bar.thumbY && py < bar.thumbY + bar.thumbH) {
+				scrollDragGrab = (float) py - bar.thumbY;
+			} else {
+				float travel = bar.trackH - bar.thumbH;
+				float ratio = travel <= 0F ? 0F : clamp(((float) py - bar.trackY - bar.thumbH / 2F) / travel, 0F, 1F);
+				bar.offset = ratio * bar.max;
+				bar.target = bar.offset;
+				scrollDragGrab = bar.thumbH / 2F;
+			}
+			return true;
+		}
 		for (int i = hits.size() - 1; i >= 0; i--) {
 			Hot hot = hits.get(i);
 			if (!hot.contains(px, py)) {
@@ -1182,6 +1217,43 @@ public final class AreaGuiScreen extends Screen {
 		}
 		activeInput = null;
 		return false;
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+		if (closed || scrollDrag == null) {
+			return false;
+		}
+		ScrollState bar = scrollDrag;
+		float travel = bar.trackH - bar.thumbH;
+		if (travel <= 0F) {
+			return true;
+		}
+		float ratio = clamp(((float) event.y() - bar.trackY - scrollDragGrab) / travel, 0F, 1F);
+		bar.offset = ratio * bar.max;
+		bar.target = bar.offset;
+		return true;
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (scrollDrag == null) {
+			return false;
+		}
+		scrollDrag = null;
+		return true;
+	}
+
+	@Nullable
+	private ScrollState scrollbarAt(double px, double py) {
+		if (leftMode != LeftMode.NONE && leftProgress > 0.05F && leftW > 0) {
+			ScrollState left = scrolls.get("left");
+			if (left != null && left.containsScrollbar(px, py)) {
+				return left;
+			}
+		}
+		ScrollState right = scrolls.get("right");
+		return right != null && right.containsScrollbar(px, py) ? right : null;
 	}
 
 	@Override
@@ -1294,7 +1366,7 @@ public final class AreaGuiScreen extends Screen {
 			leftW = 0;
 		}
 		rightW = baseRight;
-		rightX = width - margin - rightW;
+		rightX = width - rightW;
 		rightY = margin;
 		rightH = panelH;
 		leftX = margin;
@@ -1310,12 +1382,15 @@ public final class AreaGuiScreen extends Screen {
 		g = graphics;
 		mx = mouseX;
 		my = mouseY;
-		now = Util.getMillis();
+		long realNow = Util.getMillis();
 		if (lastFrameAt == 0L) {
-			lastFrameAt = now - 16L;
+			lastFrameAt = realNow - 16L;
 		}
-		dt = Math.min(0.1F, Math.max(0.001F, (now - lastFrameAt) / 1000F));
-		lastFrameAt = now;
+		float realDt = Math.min(0.1F, Math.max(0.001F, (realNow - lastFrameAt) / 1000F));
+		lastFrameAt = realNow;
+		dt = realDt / LoquatClientConfig.animationSlowdownFactor();
+		animClock += dt * 1000.0;
+		now = Math.round(animClock);
 		updateLeftProgress(now);
 		updateScrollOffsets();
 		layout();
@@ -1547,16 +1622,36 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void drawScrollbar(float x, float y, float h, ScrollState st, float contentH, float viewportH) {
+		float w = AreaGuiTheme.SCROLLBAR_WIDTH;
 		if (contentH <= viewportH + 0.5F || viewportH <= 0F || h <= 0F) {
+			st.scrollable = false;
+			if (scrollDrag == st) {
+				scrollDrag = null;
+			}
 			return;
 		}
-		float w = AreaGuiTheme.SCROLLBAR_WIDTH;
-		box(x, y, w, h, w / 2F, AreaGuiTheme.DIVIDER);
 		float max = Math.max(1F, contentH - viewportH);
 		float thumbH = Math.max(18F, h * Math.min(1F, viewportH / contentH));
 		float t = clamp(st.offset / max, 0F, 1F);
 		float thumbY = y + (h - thumbH) * t;
-		box(x, thumbY, w, thumbH, w / 2F, GuiDraw.withAlpha(AreaGuiTheme.TEXT_MUTED, 0.65F));
+		st.trackX = x;
+		st.trackY = y;
+		st.trackH = h;
+		st.thumbY = thumbY;
+		st.thumbH = thumbH;
+		st.scrollable = true;
+		float hitW = w + 8F;
+		float centerX = x + w / 2F;
+		boolean hot = scrollDrag == st
+				|| (mx >= centerX - hitW / 2F && mx < centerX + hitW / 2F && my >= y && my < y + h);
+		box(x, y, w, h, w / 2F, hot ? GuiDraw.withAlpha(AreaGuiTheme.TEXT_MUTED, 0.28F) : AreaGuiTheme.DIVIDER);
+		box(
+				x,
+				thumbY,
+				w,
+				thumbH,
+				w / 2F,
+				GuiDraw.withAlpha(hot ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_MUTED, hot ? 0.9F : 0.65F));
 	}
 
 	private void updateScroll(ScrollState st, float contentHeight, float viewportHeight) {
@@ -1763,7 +1858,7 @@ public final class AreaGuiScreen extends Screen {
 		if (rightW <= 0) {
 			return;
 		}
-		int pad = AreaGuiTheme.PANEL_PADDING;
+		int pad = AreaGuiTheme.RIGHT_PANEL_PADDING;
 		float cx = rightX + pad;
 		float cw = rightW - pad * 2F;
 		boolean compact = cw < 220F;
@@ -1786,10 +1881,17 @@ public final class AreaGuiScreen extends Screen {
 		float searchBlock = showSearch ? AreaGuiTheme.CONTROL_HEIGHT + 8F : 0F;
 		float fixedH = pad * 2F + btn + 11F + tipBlock + searchBlock + 4F + AreaGuiTheme.FOOTER_HEIGHT;
 		float listContentH = state == null
-				? 2F * (AreaGuiTheme.CARD_HEIGHT + 6F) - 6F
-				: (filtered.isEmpty() ? 32F : filtered.size() * (AreaGuiTheme.CARD_HEIGHT + 6F) - 6F);
+				? 2F * (AreaGuiTheme.CARD_HEIGHT + AreaGuiTheme.CARD_GAP) - AreaGuiTheme.CARD_GAP
+				: (filtered.isEmpty() ? 32F : filtered.size() * (AreaGuiTheme.CARD_HEIGHT + AreaGuiTheme.CARD_GAP) - AreaGuiTheme.CARD_GAP);
 		float maxH = Math.max(0F, height - rightY * 2F);
-		rightH = Math.round(Math.min(maxH, fixedH + listContentH));
+		float targetH = Math.round(Math.min(maxH, fixedH + listContentH));
+		if (rightPanelHeight < 0F || LoquatClientConfig.reducedMotion) {
+			rightPanelHeight = targetH;
+		} else {
+			rightPanelHeight = GuiDraw.approach(rightPanelHeight, targetH, 14F, dt);
+		}
+		rightH = Math.round(rightPanelHeight);
+		rightY = Math.round((height - rightH) / 2F);
 		GuiDraw.panel(g, rightX, rightY, rightW, rightH);
 		float ctop = rightY + pad;
 		float cbottom = rightY + rightH - pad;
@@ -1893,7 +1995,7 @@ public final class AreaGuiScreen extends Screen {
 				updateScroll(listScroll, 0F, listH);
 				pendingRightScroll = Float.NaN;
 			} else {
-				float gap = 6F;
+				float gap = AreaGuiTheme.CARD_GAP;
 				float contentH = filtered.size() * (AreaGuiTheme.CARD_HEIGHT + gap) - gap;
 				updateScroll(listScroll, contentH, listH);
 				if (!Float.isNaN(pendingRightScroll)) {
@@ -1962,14 +2064,13 @@ public final class AreaGuiScreen extends Screen {
 		float pulse = LoquatClientConfig.reducedMotion ? 0.5F : 0.5F + 0.5F * (float) Math.sin(now / 420.0);
 		int bg = GuiDraw.mix(AreaGuiTheme.PANEL_INSET, AreaGuiTheme.CONTROL, 0.15F + 0.2F * pulse);
 		int bar = GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, 0.2F + 0.3F * pulse);
-		float gap = 6F;
+		float gap = AreaGuiTheme.CARD_GAP;
 		float cardH = AreaGuiTheme.CARD_HEIGHT;
 		float yy = y;
 		for (int i = 0; i < 4 && yy + cardH <= y + h + 1F; i++) {
 			bordered(x, yy, w, cardH, AreaGuiTheme.CARD_RADIUS, bg, AreaGuiTheme.BORDER_FAINT);
-			box(x + 14F, yy + 10F, Math.min(w * 0.45F, 110F), 8F, 3F, bar);
-			box(x + 14F, yy + 24F, Math.min(w * 0.65F, 150F), 7F, 3F, bar);
-			box(x + 14F, yy + 37F, Math.min(w * 0.35F, 80F), 7F, 3F, bar);
+			box(x + 10F, yy + 8F, Math.min(w * 0.45F, 110F), 8F, 3F, bar);
+			box(x + 10F, yy + 22F, Math.min(w * 0.65F, 150F), 7F, 3F, bar);
 			yy += cardH + gap;
 		}
 		textCentered(tr("loquat.gui.loading"), x + w / 2F, Math.min(y + h - 12F, y + 12F), AreaGuiTheme.TEXT_MUTED);
@@ -2000,11 +2101,9 @@ public final class AreaGuiScreen extends Screen {
 		}
 
 		float btn = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
-		float textX = x + 14F;
+		float textX = x + 10F;
 		float rightLimit = x + w - 30F;
 		boolean compactCard = w < 215F;
-		AABB bounds = entry.bounds();
-		String sizeText = tr("loquat.gui.card.size", fmt(bounds.getXsize()), fmt(bounds.getYsize()), fmt(bounds.getZsize()));
 		String tagsText;
 		if (entry.tags().isEmpty()) {
 			tagsText = tr("loquat.gui.card.noTags");
@@ -2020,18 +2119,14 @@ public final class AreaGuiScreen extends Screen {
 		}
 		if (compactCard) {
 			// Compact cards drop the right-aligned fields instead of letting them collide with the short id.
-			textTrunc("#" + entry.shortId(), textX, y + 10F, rightLimit - textX - 4F, AreaGuiTheme.TEXT);
-			textTrunc(sizeText, textX, y + 24F, x + w - textX - 10F, AreaGuiTheme.TEXT_SECONDARY);
-			textTrunc(tagsText, textX, y + 39F, x + w - textX - 10F, entry.tags().isEmpty() ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_SECONDARY);
+			textTrunc("#" + entry.shortId(), textX, y + 8F, rightLimit - textX - 4F, AreaGuiTheme.TEXT);
+			textTrunc(tagsText, textX, y + 22F, x + w - textX - 10F, entry.tags().isEmpty() ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_SECONDARY);
 		} else {
 			Vec3 center = entry.center();
-			textTrunc("#" + entry.shortId(), textX, y + 10F, rightLimit - textX - 4F, AreaGuiTheme.TEXT);
+			textTrunc("#" + entry.shortId(), textX, y + 8F, rightLimit - textX - 4F, AreaGuiTheme.TEXT);
 			String centerText = tr("loquat.gui.card.center", fmt(center.x), fmt(center.y), fmt(center.z));
-			textRight(centerText, rightLimit, y + 10F, AreaGuiTheme.TEXT_MUTED);
-			textTrunc(sizeText, textX, y + 23F, rightLimit - textX - 4F, AreaGuiTheme.TEXT_SECONDARY);
-			String boxesText = tr("loquat.gui.card.boxes", entry.boxes().size());
-			textRight(boxesText, rightLimit, y + 23F, AreaGuiTheme.TEXT_MUTED);
-			textTrunc(tagsText, textX, y + 38F, x + w - textX - 10F, entry.tags().isEmpty() ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_SECONDARY);
+			textRight(centerText, rightLimit, y + 8F, AreaGuiTheme.TEXT_MUTED);
+			textTrunc(tagsText, textX, y + 22F, x + w - textX - 10F, entry.tags().isEmpty() ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_SECONDARY);
 		}
 
 		boolean busy = AreaGuiStore.pendingAction() != null;
@@ -2092,9 +2187,9 @@ public final class AreaGuiScreen extends Screen {
 		float ly = leftY;
 		float lw = leftW;
 		float lh = leftH;
-		float progress = Math.max(0.001F, leftProgress);
-		int panelFill = GuiDraw.withAlpha(AreaGuiTheme.PANEL, 0.925F * (0.45F + 0.55F * progress));
-		GuiDraw.panel(g, lx, ly, Math.round(lw), Math.round(lh), panelFill, AreaGuiTheme.PANEL_RADIUS);
+		float progress = leftProgress;
+		int panelFill = GuiDraw.withAlpha(AreaGuiTheme.PANEL, 0.925F);
+		GuiDraw.panel(g, lx, ly, Math.round(lw), Math.round(lh), panelFill, AreaGuiTheme.PANEL_RADIUS, progress);
 		layerAlpha = progress;
 		boolean closing = leftMode == LeftMode.NONE;
 		suppressHits = closing;
@@ -2188,6 +2283,10 @@ public final class AreaGuiScreen extends Screen {
 			drawScrollbar(lx + lw - 7F, bodyTop, viewportH, scrollState, contentHeight, viewportH);
 		} else {
 			updateScroll(scrollState, 0F, 0F);
+			scrollState.scrollable = false;
+			if (scrollDrag == scrollState) {
+				scrollDrag = null;
+			}
 			if (fixedFooter) {
 				beginFormFooter();
 				formSubmitEnabled = false;

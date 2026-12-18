@@ -31,6 +31,7 @@ public final class GuiPreviewRenderer {
 	private static final float FOCUS_STROKE_PULSE = 0.5F;
 	private static final Map<UUID, Float> focusLevels = Maps.newHashMap();
 	private static float alpha;
+	private static float animationSeconds;
 	private static long lastFrameTime = -1;
 
 	private GuiPreviewRenderer() {
@@ -46,8 +47,10 @@ public final class GuiPreviewRenderer {
 			return;
 		}
 		long now = Util.getMillis();
-		float dt = lastFrameTime < 0 ? 1F / 60F : Math.max(0F, Math.min(0.1F, (now - lastFrameTime) / 1000F));
+		float realDt = lastFrameTime < 0 ? 1F / 60F : Math.max(0F, Math.min(0.1F, (now - lastFrameTime) / 1000F));
 		lastFrameTime = now;
+		float dt = realDt / LoquatClientConfig.animationSlowdownFactor();
+		animationSeconds += dt;
 		boolean active = snapshot.active();
 		if (active) {
 			alpha = Math.min(1F, alpha + dt / FADE_IN_SECONDS);
@@ -61,8 +64,7 @@ public final class GuiPreviewRenderer {
 			}
 			return;
 		}
-		float seconds = now / 1000F;
-		float pulse = 0.5F + 0.5F * (float) Math.sin(seconds * PULSE_SPEED);
+		float pulse = 0.5F + 0.5F * (float) Math.sin(animationSeconds * PULSE_SPEED);
 		UUID focused = snapshot.focused();
 		for (AreaGuiPreview.PreviewArea area : snapshot.areas()) {
 			UUID uuid = area.uuid();
@@ -129,6 +131,7 @@ public final class GuiPreviewRenderer {
 
 	private static void resetFade() {
 		alpha = 0F;
+		animationSeconds = 0F;
 		lastFrameTime = -1;
 		focusLevels.clear();
 	}

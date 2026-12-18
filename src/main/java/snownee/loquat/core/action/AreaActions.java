@@ -252,7 +252,7 @@ public final class AreaActions {
 		return AreaGuiResult.success(count, "loquat.command.unselect.success", count);
 	}
 
-	private static AreaGuiResult setOutlineMode(ServerPlayer player, AreaManager manager, boolean enabled) {
+	public static AreaGuiResult setOutlineMode(ServerPlayer player, AreaManager manager, boolean enabled) {
 		Set<UUID> showOutlinePlayers = manager.getShowOutlinePlayers();
 		if (enabled) {
 			SOutlineModePacket.sync(player, true);

@@ -77,24 +77,35 @@ public class ForcefieldRenderer {
 			colorTexture = Objects.requireNonNull(mainTarget.getColorTextureView());
 			depthTexture = mainTarget.getDepthTextureView();
 		}
-		Map<Integer, List<Range>> byColor = new LinkedHashMap<>();
+		Map<Tint, List<Range>> byTint = new LinkedHashMap<>();
 		for (int i = 0; i < selected.size(); i++) {
-			byColor.computeIfAbsent(selected.get(i).color(), $ -> new ArrayList<>()).add(ranges.get(i));
+			SelectedForcefield forcefield = selected.get(i);
+			float alpha = Math.min(1F, ALPHA * forcefield.opacity());
+			if (alpha <= 0.001F) {
+				continue;
+			}
+			int rgb = forcefield.color();
+			Tint tint = new Tint(
+					(rgb >> 16) & 0xFF,
+					(rgb >> 8) & 0xFF,
+					rgb & 0xFF,
+					Math.round(alpha * 255F));
+			byTint.computeIfAbsent(tint, $ -> new ArrayList<>()).add(ranges.get(i));
+		}
+		if (byTint.isEmpty()) {
+			return;
 		}
 		int indexCount = quadCount * 6;
 		GpuBuffer indexBuffer = INDICES.getBuffer(indexCount);
 		float time = (Util.getMillis() % ANIMATION_CYCLE_MS) / (float) ANIMATION_CYCLE_MS;
 		Matrix4f animationMatrix = new Matrix4f().translation(time, time, 0);
 		Vector3f offset = new Vector3f((float) -cameraPos.x, (float) -cameraPos.y, (float) -cameraPos.z);
-		List<ColorBatch> batches = new ArrayList<>(byColor.size());
-		for (Map.Entry<Integer, List<Range>> entry : byColor.entrySet()) {
-			int rgb = entry.getKey();
-			int red = (rgb >> 16) & 0xFF;
-			int green = (rgb >> 8) & 0xFF;
-			int blue = rgb & 0xFF;
+		List<ColorBatch> batches = new ArrayList<>(byTint.size());
+		for (Map.Entry<Tint, List<Range>> entry : byTint.entrySet()) {
+			Tint tint = entry.getKey();
 			GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(
 					RenderSystem.getModelViewMatrix(),
-					new Vector4f(red / 255F, green / 255F, blue / 255F, ALPHA),
+					new Vector4f(tint.red() / 255F, tint.green() / 255F, tint.blue() / 255F, tint.alpha() / 255F),
 					offset,
 					animationMatrix);
 			batches.add(new ColorBatch(transforms, entry.getValue()));
@@ -225,6 +236,9 @@ public class ForcefieldRenderer {
 	}
 
 	private record Range(int firstIndex, int indexCount) {
+	}
+
+	private record Tint(int red, int green, int blue, int alpha) {
 	}
 
 	private record ColorBatch(GpuBufferSlice transforms, List<Range> ranges) {

@@ -40,6 +40,7 @@ final class AreaGuiStore {
 	@Nullable
 	private static Set<UUID> lastRequestedSelection;
 	private static boolean stateInFlight;
+	private static boolean pendingOpen;
 	private static long lastHintAt;
 
 	private AreaGuiStore() {
@@ -71,17 +72,39 @@ final class AreaGuiStore {
 
 	private static void openScreen() {
 		Minecraft minecraft = Minecraft.getInstance();
-		if (minecraft.player == null || minecraft.screen instanceof AreaGuiScreen) {
+		if (minecraft.player == null || minecraft.screen instanceof AreaGuiScreen || pendingOpen) {
 			return;
 		}
-		// A fresh snapshot is always requested; the screen shows its loading state until it arrives.
+		// Request a fresh snapshot first; the screen is only opened once it arrives, so the panel never
+		// renders a loading placeholder whose height then jumps when the real area count is known.
 		lastState = null;
 		lastRequestedSelection = null;
 		stateInFlight = false;
-		AreaGuiScreen screen = new AreaGuiScreen();
-		activeScreen = screen;
-		minecraft.setScreen(screen);
-		requestState(true);
+		pendingOpen = requestState(true);
+	}
+
+	static void tick() {
+		if (!pendingOpen) {
+			return;
+		}
+		Minecraft minecraft = Minecraft.getInstance();
+		LocalPlayer player = minecraft.player;
+		if (player == null || minecraft.screen != null || !SelectionManager.isHoldingTool(player)) {
+			pendingOpen = false;
+			stateInFlight = false;
+			return;
+		}
+		Set<UUID> selected = SelectionManager.of(player).getSelectedAreas();
+		if (selected.isEmpty()) {
+			pendingOpen = false;
+			stateInFlight = false;
+			return;
+		}
+		if (!stateInFlight
+				|| !selected.equals(lastRequestedSelection)
+				|| Util.getMillis() - stateRequestSentAt >= STATE_RETRY_MS) {
+			requestState(true);
+		}
 	}
 
 	static void onState(long requestId, AreaGuiState state) {
@@ -91,6 +114,23 @@ final class AreaGuiStore {
 		stateInFlight = false;
 		lastState = state;
 		AreaGuiScreen screen = activeScreen;
+		if (pendingOpen && screen == null) {
+			pendingOpen = false;
+			Minecraft minecraft = Minecraft.getInstance();
+			LocalPlayer player = minecraft.player;
+			if (player == null || minecraft.screen != null || !SelectionManager.isHoldingTool(player)) {
+				return;
+			}
+			if (state.areas().isEmpty()) {
+				notifyOverlay(Component.translatable("loquat.gui.msg.noAreas"));
+				return;
+			}
+			screen = new AreaGuiScreen();
+			activeScreen = screen;
+			minecraft.setScreen(screen);
+			screen.onSnapshot(state);
+			return;
+		}
 		if (screen == null || Minecraft.getInstance().screen != screen) {
 			return;
 		}
@@ -141,6 +181,7 @@ final class AreaGuiStore {
 		pendingActionScreen = null;
 		lastRequestedSelection = null;
 		stateInFlight = false;
+		pendingOpen = false;
 		stateRequestId = 0L;
 		actionRequestId = 0L;
 		if (screen != null) {

@@ -56,6 +56,7 @@ public final class AreaGuiTheme {
 	// Layout (logical GUI pixels).
 	public static final int OUTER_MARGIN = 12;
 	public static final int PANEL_PADDING = 14;
+	public static final int RIGHT_PANEL_PADDING = 8;
 	public static final int PANEL_GAP = 10;
 	public static final int RIGHT_PANEL_WIDTH = 292;
 	public static final int LEFT_PANEL_WIDTH = 362;
@@ -64,7 +65,8 @@ public final class AreaGuiTheme {
 	public static final int CONTROL_RADIUS = 6;
 	public static final int CONTROL_HEIGHT = 28;
 	public static final int SMALL_CONTROL_HEIGHT = 22;
-	public static final int CARD_HEIGHT = 64;
+	public static final int CARD_HEIGHT = 40;
+	public static final int CARD_GAP = 4;
 	public static final int HEADER_HEIGHT = 44;
 	public static final int FOOTER_HEIGHT = 48;
 	public static final int SCROLLBAR_WIDTH = 3;

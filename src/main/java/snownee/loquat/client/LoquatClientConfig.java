@@ -12,4 +12,12 @@ public class LoquatClientConfig {
 
 	@KiwiConfig.Path("gui.sounds")
 	public static boolean sounds = true;
+
+	@KiwiConfig.Path("debug.animationSlowdown")
+	@KiwiConfig.Range(min = 0.05, max = 20)
+	public static float animationSlowdown = 1F;
+
+	public static float animationSlowdownFactor() {
+		return Math.max(0.05F, animationSlowdown);
+	}
 }

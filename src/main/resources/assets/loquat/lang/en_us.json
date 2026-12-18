@@ -86,8 +86,6 @@
 	"loquat.gui.scope.single": "1 area",
 	"loquat.gui.scope.multiple": "%s areas",
 	"loquat.gui.card.center": "Center %s, %s, %s",
-	"loquat.gui.card.size": "Size %s × %s × %s",
-	"loquat.gui.card.boxes": "Boxes: %s",
 	"loquat.gui.card.noTags": "No tags",
 	"loquat.gui.card.unselect": "Remove from selection",
 	"loquat.gui.details.center": "Center: %s, %s, %s",

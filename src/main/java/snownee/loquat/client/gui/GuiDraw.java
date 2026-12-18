@@ -50,6 +50,11 @@ public final class GuiDraw {
 	 * screen is never dimmed or blurred.
 	 */
 	public static void shadow(GuiGraphicsExtractor graphics, float x, float y, int width, int height, float radius) {
+		shadow(graphics, x, y, width, height, radius, 1F);
+	}
+
+	public static void shadow(GuiGraphicsExtractor graphics, float x, float y, int width, int height, float radius, float alpha) {
+		int shadow = mulAlpha(AreaGuiTheme.SHADOW, alpha);
 		for (int spread = 4; spread >= 1; spread--) {
 			fillRounded(
 					graphics,
@@ -58,7 +63,7 @@ public final class GuiDraw {
 					width + spread * 2,
 					height + spread * 2,
 					radius + spread,
-					AreaGuiTheme.SHADOW);
+					shadow);
 		}
 	}
 
@@ -67,14 +72,38 @@ public final class GuiDraw {
 	}
 
 	public static void panel(GuiGraphicsExtractor graphics, float x, float y, int width, int height, int fill, float radius) {
-		shadow(graphics, x, y, width, height, radius);
-		borderedRounded(graphics, x, y, width, height, radius, fill, AreaGuiTheme.BORDER_STRONG);
+		panel(graphics, x, y, width, height, fill, radius, 1F);
+	}
+
+	public static void panel(
+			GuiGraphicsExtractor graphics,
+			float x,
+			float y,
+			int width,
+			int height,
+			int fill,
+			float radius,
+			float alpha
+	) {
+		if (alpha <= 0F) {
+			return;
+		}
+		shadow(graphics, x, y, width, height, radius, alpha);
+		borderedRounded(
+				graphics,
+				x,
+				y,
+				width,
+				height,
+				radius,
+				mulAlpha(fill, alpha),
+				mulAlpha(AreaGuiTheme.BORDER_STRONG, alpha));
 		float radiusInt = radius - 1;
 		int ix = Math.round(x) + 1;
 		int iy = Math.round(y) + 1;
 		int r = Math.min(Math.round(radiusInt), (width - 2) / 2);
 		if (r > 0 && width > 2 * r + 8) {
-			graphics.fill(ix + r, iy, ix + width - 2 - r, iy + 1, AreaGuiTheme.HIGHLIGHT);
+			graphics.fill(ix + r, iy, ix + width - 2 - r, iy + 1, mulAlpha(AreaGuiTheme.HIGHLIGHT, alpha));
 		}
 	}
 
@@ -117,6 +146,11 @@ public final class GuiDraw {
 	public static int withAlpha(int color, float alpha) {
 		int a = Math.round(Math.max(0F, Math.min(1F, alpha)) * 255F);
 		return (color & 0x00FFFFFF) | (a << 24);
+	}
+
+	public static int mulAlpha(int color, float factor) {
+		float alpha = ((color >>> 24) & 0xFF) / 255F;
+		return withAlpha(color, alpha * factor);
 	}
 
 	public static int argb(int alpha, int rgb) {

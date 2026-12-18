@@ -39,6 +39,7 @@ import snownee.loquat.core.area.AABBArea;
 import snownee.loquat.core.area.Area;
 import snownee.loquat.core.select.PosSelection;
 import snownee.loquat.core.select.SelectionManager;
+import snownee.loquat.network.CEnableOutlineModePacket;
 import snownee.loquat.network.CSelectAimedAreaPacket;
 import snownee.loquat.util.Color;
 import snownee.loquat.util.RenderUtil;
@@ -51,6 +52,8 @@ public class LoquatClient {
 	private static final float COLOR_TRANSITION_RATE = 10F;
 	private static final float SELECTION_PULSE_DURATION = 0.2F;
 	private static final float SELECTION_PULSE_AMPLITUDE = 0.12F;
+	private static final float FORCEFIELD_FADE_RATE = 14F;
+	private static final float FORCEFIELD_PULSE_GAIN = 0.8F;
 	public final Map<UUID, RenderDebugData> normalOutlines = Maps.newConcurrentMap();
 	public final Map<UUID, RenderDebugData> highlightOutlines = Maps.newConcurrentMap();
 	public final Map<Area.Type<?>, BiConsumer<RenderDebugContext, RenderDebugData>> renderers = Maps.newHashMap();
@@ -65,11 +68,13 @@ public class LoquatClient {
 	@Nullable
 	private ResourceKey<Level> lastDimension;
 	private boolean outlineMode;
+	private long outlineRequestAt;
 	private boolean draggingAim;
 	private boolean dragDeselecting;
 	@Nullable
 	private Area aimedArea;
 	private long lastFrameTime = -1;
+	private float animationSeconds;
 
 	private LoquatClient() {
 		renderers.put(AreaTypes.BOX, (ctx, data) -> {
@@ -99,10 +104,20 @@ public class LoquatClient {
 
 	public void setOutlineMode(boolean outlineMode) {
 		this.outlineMode = outlineMode;
+		outlineRequestAt = 0L;
 		if (!outlineMode) {
 			aimedArea = null;
 			endAimDrag();
 		}
+	}
+
+	public void requestOutlineMode() {
+		long now = Util.getMillis();
+		if (outlineMode || now - outlineRequestAt < 500L) {
+			return;
+		}
+		outlineRequestAt = now;
+		CEnableOutlineModePacket.send();
 	}
 
 	@Nullable
@@ -180,8 +195,10 @@ public class LoquatClient {
 		}
 		long time = level.getGameTime();
 		long now = Util.getMillis();
-		float dt = lastFrameTime < 0 ? 1F / 60F : Math.max(0F, Math.min(0.1F, (now - lastFrameTime) / 1000F));
+		float realDt = lastFrameTime < 0 ? 1F / 60F : Math.max(0F, Math.min(0.1F, (now - lastFrameTime) / 1000F));
 		lastFrameTime = now;
+		float dt = realDt / LoquatClientConfig.animationSlowdownFactor();
+		animationSeconds += dt;
 		if (lastDimension != null && !lastDimension.equals(level.dimension())) {
 			clearDebugAreas();
 		}
@@ -204,7 +221,7 @@ public class LoquatClient {
 			renderSelections(selections);
 		}
 		if (!aimAnimations.isEmpty()) {
-			renderAimAreas(now);
+			renderAimAreas(animationSeconds);
 		}
 	}
 
@@ -334,19 +351,30 @@ public class LoquatClient {
 			}
 			if (data.type == DebugAreaType.SELECTED) {
 				AABBArea area = (AABBArea) data.area;
-				float alpha = 1;
-				if (context.time() + 10 > data.expire) {
-					alpha *= (data.expire - context.time()) / 10F;
-				}
+				float alpha = expireAlpha(context.time(), data.expire);
 				int stroke = ARGB.color((int) (alpha * 255), (selectedRgb >> 16) & 0xFF, (selectedRgb >> 8) & 0xFF, selectedRgb & 0xFF);
 				emitBox(area, GizmoStyle.stroke(stroke, 1.0F), inflate);
-				selectedForcefields.add(new SelectedForcefield(area, selectedRgb, inflate));
+				selectedForcefields.add(new SelectedForcefield(
+						area,
+						selectedRgb,
+						inflate,
+						outlineAnim.forcefieldOpacity(alpha)));
 			} else {
 				data.colorRgb = unselectedRgb;
 				data.inflate = inflate;
 				Objects.requireNonNull(renderers.get(data.area.getType())).accept(context, data);
+				if (data.area instanceof AABBArea area) {
+					float opacity = outlineAnim.forcefieldOpacity(expireAlpha(context.time(), data.expire));
+					if (opacity > 0.001F) {
+						selectedForcefields.add(new SelectedForcefield(area, selectedRgb, inflate, opacity));
+					}
+				}
 			}
 		}
+	}
+
+	private static float expireAlpha(long time, long expire) {
+		return time + 10 > expire ? Math.max(0F, (expire - time) / 10F) : 1F;
 	}
 
 	private OutlineAnimation outlineAnimation(Area area, boolean selected, float dt) {
@@ -363,8 +391,7 @@ public class LoquatClient {
 		return anim;
 	}
 
-	private void renderAimAreas(long now) {
-		float seconds = now / 1000F;
+	private void renderAimAreas(float seconds) {
 		for (AimAnimation anim : aimAnimations.values()) {
 			OutlineAnimation outlineAnim = outlineAnimations.get(anim.area.getUuid());
 			int unselectedRgb = outlineAnim != null ?
@@ -442,6 +469,7 @@ public class LoquatClient {
 		endAimDrag();
 		aimedArea = null;
 		lastFrameTime = -1;
+		animationSeconds = 0F;
 	}
 
 	public RestrictInstance restrictionOf(Player player) {
@@ -486,7 +514,7 @@ public class LoquatClient {
 		}
 	}
 
-	public record SelectedForcefield(AABBArea area, int color, double inflate) {
+	public record SelectedForcefield(AABBArea area, int color, double inflate, float opacity) {
 	}
 
 	private static final class OutlineAnimation {
@@ -498,6 +526,7 @@ public class LoquatClient {
 		private float sb;
 		private boolean lastSelected;
 		private float pulseTime = 1F;
+		private float selection;
 
 		private OutlineAnimation(int unselected, int selected, boolean selectedState) {
 			ur = ((unselected >> 16) & 0xFF) / 255F;
@@ -507,6 +536,7 @@ public class LoquatClient {
 			sg = ((selected >> 8) & 0xFF) / 255F;
 			sb = (selected & 0xFF) / 255F;
 			lastSelected = selectedState;
+			selection = selectedState ? 1F : 0F;
 		}
 
 		private void update(int unselected, int selected, boolean selectedState, float dt) {
@@ -517,6 +547,7 @@ public class LoquatClient {
 			if (pulseTime < 1F) {
 				pulseTime = Math.min(1F, pulseTime + dt / SELECTION_PULSE_DURATION);
 			}
+			selection = approach(selection, selectedState ? 1F : 0F, FORCEFIELD_FADE_RATE, dt);
 			ur = approach(ur, ((unselected >> 16) & 0xFF) / 255F, COLOR_TRANSITION_RATE, dt);
 			ug = approach(ug, ((unselected >> 8) & 0xFF) / 255F, COLOR_TRANSITION_RATE, dt);
 			ub = approach(ub, (unselected & 0xFF) / 255F, COLOR_TRANSITION_RATE, dt);
@@ -534,10 +565,15 @@ public class LoquatClient {
 		}
 
 		private float expansion() {
-			if (pulseTime >= 1F) {
-				return 0F;
-			}
-			return (float) Math.sin(pulseTime * Math.PI) * SELECTION_PULSE_AMPLITUDE;
+			return selectionPulse() * SELECTION_PULSE_AMPLITUDE;
+		}
+
+		private float selectionPulse() {
+			return pulseTime >= 1F ? 0F : Math.max(0F, (float) Math.sin(pulseTime * Math.PI));
+		}
+
+		private float forcefieldOpacity(float expireAlpha) {
+			return selection * expireAlpha * (1F + FORCEFIELD_PULSE_GAIN * selectionPulse());
 		}
 
 		private static int rgb(float r, float g, float b) {

@@ -8,6 +8,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -31,6 +32,7 @@ public class ClientProxy {
 			LoquatClient.get().setOutlineMode(false);
 			LoquatClient.get().clearDebugAreas();
 		});
+		NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> AreaGuiController.tick());
 		NeoForge.EVENT_BUS.addListener((InputEvent.Key event) -> {
 			int key = event.getKey();
 			if (key != InputConstants.KEY_LALT && key != InputConstants.KEY_RALT) {
@@ -52,7 +54,14 @@ public class ClientProxy {
 			if (player == null || player.isShiftKeyDown() || !SelectionManager.isHoldingTool(player)) {
 				return;
 			}
-			if (LoquatClient.get().beginAimDrag(player)) {
+			LoquatClient client = LoquatClient.get();
+			if (!client.isOutlineMode()) {
+				client.requestOutlineMode();
+				event.setCanceled(true);
+				event.setSwingHand(false);
+				return;
+			}
+			if (client.beginAimDrag(player)) {
 				event.setCanceled(true);
 				event.setSwingHand(false);
 			}

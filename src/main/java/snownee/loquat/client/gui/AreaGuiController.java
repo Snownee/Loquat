@@ -20,6 +20,10 @@ public final class AreaGuiController {
 		AreaGuiStore.onAltPressed();
 	}
 
+	public static void tick() {
+		AreaGuiStore.tick();
+	}
+
 	public static void onState(long requestId, AreaGuiState state) {
 		AreaGuiStore.onState(requestId, state);
 	}
