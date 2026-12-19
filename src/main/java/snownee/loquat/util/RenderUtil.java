@@ -1,37 +1,25 @@
 package snownee.loquat.util;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
-
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.AABB;
+import snownee.loquat.client.render.WorldRenderer;
 
 public interface RenderUtil {
 
-	static void renderLineBox(PoseStack poseStack, AABB box, float red, float green, float blue, float alpha) {
-		RenderType.lines().setupRenderState();
-		Tesselator tesselator = Tesselator.getInstance();
-		BufferBuilder bufferBuilder = tesselator.getBuilder();
-		bufferBuilder.begin(RenderType.lines().mode(), RenderType.lines().format());
-		LevelRenderer.renderLineBox(
-				poseStack,
-				bufferBuilder,
-				box.minX,
-				box.minY,
-				box.minZ,
-				box.maxX,
-				box.maxY,
-				box.maxZ,
-				red,
-				green,
-				blue,
-				alpha,
-				red,
-				green,
-				blue);
-		tesselator.end();
-		RenderType.lines().clearRenderState();
+	static void renderLineBox(
+			AABB box,
+			float red,
+			float green,
+			float blue,
+			float alpha) {
+		int color = ColorUtil.argb(
+				(int) (alpha * 255),
+				(int) (red * 255),
+				(int) (green * 255),
+				(int) (blue * 255));
+		renderLineBox(box, color);
+	}
+
+	static void renderLineBox(AABB box, int color) {
+		WorldRenderer.lineBox(box, color);
 	}
 }

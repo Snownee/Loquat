@@ -1,6 +1,7 @@
 package snownee.loquat.spawner;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -118,7 +119,7 @@ public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @
 			for (Object2DoubleMap.Entry<String> entry : attrs.object2DoubleEntrySet()) {
 				Attribute attr = SIMPLE_ATTRIBUTES.get(entry.getKey());
 				Preconditions.checkNotNull(attr, "Invalid attribute: " + entry.getKey());
-				((LivingEntity) entity).getAttribute(attr).setBaseValue(entry.getDoubleValue());
+				Objects.requireNonNull(((LivingEntity) entity).getAttribute(attr)).setBaseValue(entry.getDoubleValue());
 				if ("hp".equals(entry.getKey())) {
 					((LivingEntity) entity).setHealth((float) entry.getDoubleValue());
 				}

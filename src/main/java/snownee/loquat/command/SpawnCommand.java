@@ -44,7 +44,7 @@ public class SpawnCommand {
 		if (difficultyId == null) {
 			difficultyId = spawner.difficulty;
 		}
-		if (difficultyId == null || LycheeCompat.DIFFICULTIES.get(difficultyId) == null) {
+		if (LycheeCompat.DIFFICULTIES.get(difficultyId) == null) {
 			source.sendFailure(Component.translatable("loquat.command.difficultyNotExists"));
 			return 0;
 		}

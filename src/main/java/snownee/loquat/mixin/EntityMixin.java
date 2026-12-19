@@ -34,7 +34,8 @@ public class EntityMixin {
 			List<VoxelShape> potentialHits,
 			CallbackInfoReturnable<Vec3> cir,
 			@Local ImmutableList.Builder<VoxelShape> builder) {
-		Hooks.collideWithLoquatAreas(entity, collisionBox.expandTowards(vec), builder::add);
+		List<VoxelShape> extra = Hooks.addAreaCollisions(List.of(), entity, collisionBox.expandTowards(vec));
+		builder.addAll(extra);
 	}
 
 }

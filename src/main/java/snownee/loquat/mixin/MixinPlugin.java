@@ -39,6 +39,9 @@ public class MixinPlugin implements IMixinConfigPlugin {
 		if (mixinClassName.startsWith("snownee.loquat.mixin.canary.")) {
 			return hasCanary;
 		}
+		if (mixinClassName.equals("snownee.loquat.mixin.EntityMixin")) {
+			return !hasCanary;
+		}
 		return true;
 	}
 

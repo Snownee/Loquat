@@ -1,6 +1,7 @@
 package snownee.loquat.mixin;
 
 import org.apache.commons.lang3.tuple.Pair;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -23,6 +24,7 @@ import snownee.loquat.duck.LoquatStructurePiece;
 public class PoolElementStructurePieceMixin implements LoquatStructurePiece {
 
 	@Unique
+	@Nullable
 	CompoundTag loquat$attachedData;
 
 	@Override
@@ -30,6 +32,7 @@ public class PoolElementStructurePieceMixin implements LoquatStructurePiece {
 		loquat$attachedData = tag;
 	}
 
+	@Nullable
 	@Override
 	public CompoundTag loquat$getAttachedData() {
 		return loquat$attachedData;

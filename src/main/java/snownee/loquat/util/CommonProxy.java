@@ -39,8 +39,10 @@ import snownee.loquat.PlaceProgramTypes;
 import snownee.loquat.client.LoquatClient;
 import snownee.loquat.command.LoquatCommand;
 import snownee.loquat.command.argument.AreaArgument;
+import snownee.loquat.core.AreaEvent;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.Area;
+import snownee.loquat.core.command.AreaCommandRunner;
 import snownee.loquat.core.select.SelectionManager;
 import snownee.loquat.spawner.LycheeCompat;
 
@@ -49,6 +51,7 @@ public class CommonProxy {
 
 	public static final List<LoquatEvents.PlayerEnterArea> playerEnterAreaListeners = ObjectArrayList.of();
 	public static final List<LoquatEvents.PlayerLeaveArea> playerLeaveAreaListeners = ObjectArrayList.of();
+	public static final List<LoquatEvents.AreaEventExpired> areaEventExpiredListeners = ObjectArrayList.of();
 	private static final ConcurrentLinkedQueue<Consumer<Entity>> entityDeathListeners = new ConcurrentLinkedQueue<>();
 	private static final ConcurrentLinkedQueue<BiConsumer<Entity, Entity>> entitySuccessiveSpawnListeners = new ConcurrentLinkedQueue<>();
 	private static final List<PreparableReloadListener> pendingReloadListeners = ObjectArrayList.of();
@@ -85,12 +88,22 @@ public class CommonProxy {
 		}
 	}
 
+	public static void postAreaEventExpired(ServerLevel level, AreaEvent event) {
+		for (LoquatEvents.AreaEventExpired listener : areaEventExpiredListeners) {
+			listener.expired(level, event);
+		}
+	}
+
 	public static void registerPlayerEnterAreaListener(LoquatEvents.PlayerEnterArea listener) {
 		playerEnterAreaListeners.add(listener);
 	}
 
 	public static void registerPlayerLeaveAreaListener(LoquatEvents.PlayerLeaveArea listener) {
 		playerLeaveAreaListeners.add(listener);
+	}
+
+	public static void registerAreaEventExpiredListener(LoquatEvents.AreaEventExpired listener) {
+		areaEventExpiredListeners.add(listener);
 	}
 
 	public static void notifyRestriction(Player entity, RestrictInstance.RestrictBehavior value) {
@@ -101,6 +114,7 @@ public class CommonProxy {
 
 	public CommonProxy() {
 		Loquat.init();
+		AreaCommandRunner.register();
 		if (Loquat.hasLychee) {
 			LycheeCompat.init();
 		}

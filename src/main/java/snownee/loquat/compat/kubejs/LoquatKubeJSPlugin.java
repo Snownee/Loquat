@@ -1,7 +1,5 @@
 package snownee.loquat.compat.kubejs;
 
-import java.util.Objects;
-
 import dev.latvian.mods.kubejs.KubeJSPlugin;
 import dev.latvian.mods.kubejs.script.BindingsEvent;
 import snownee.loquat.Loquat;
@@ -20,12 +18,12 @@ public class LoquatKubeJSPlugin extends KubeJSPlugin {
 			if (LoquatKubeJSEvents.AREA_ENTERED.hasListeners()) {
 				LoquatKubeJSEvents.AREA_ENTERED.post(
 						new PlayerAreaEventJS(player, area),
-						Objects.requireNonNull(area.getUuid()).toString());
+						area.getUuid().toString());
 			}
 		});
 		CommonProxy.registerPlayerLeaveAreaListener((player, area) -> {
 			if (LoquatKubeJSEvents.AREA_LEFT.hasListeners()) {
-				LoquatKubeJSEvents.AREA_LEFT.post(new PlayerAreaEventJS(player, area), Objects.requireNonNull(area.getUuid()).toString());
+				LoquatKubeJSEvents.AREA_LEFT.post(new PlayerAreaEventJS(player, area), area.getUuid().toString());
 			}
 		});
 	}

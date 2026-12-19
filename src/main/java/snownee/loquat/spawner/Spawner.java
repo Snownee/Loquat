@@ -1,5 +1,7 @@
 package snownee.loquat.spawner;
 
+import java.util.Objects;
+
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.resources.ResourceLocation;
@@ -10,7 +12,7 @@ import snownee.lychee.core.contextual.ContextualHolder;
 import snownee.lychee.core.post.PostAction;
 
 public class Spawner {
-	public Wave[] waves;
+	public Wave[] waves = new Wave[0];
 	public ResourceLocation difficulty = Difficulty.DEFAULT_ID;
 
 	public static class Wave {
@@ -23,11 +25,11 @@ public class Spawner {
 	}
 
 	public static void spawn(ResourceLocation spawnerId, @Nullable ResourceLocation difficultyId, ServerLevel world, Area area) {
-		Spawner spawner = LycheeCompat.SPAWNERS.get(spawnerId);
-		if (difficultyId == null) {
-			difficultyId = spawner.difficulty;
-		}
-		Difficulty difficulty = LycheeCompat.DIFFICULTIES.get(difficultyId);
-		AreaManager.of(world).addEvent(new SpawnMobAreaEvent(area, spawner, spawnerId, difficulty, difficultyId));
+		Spawner spawner = Objects.requireNonNull(LycheeCompat.SPAWNERS.get(spawnerId), "Spawner not found: " + spawnerId);
+		ResourceLocation resolvedDifficultyId = difficultyId == null ? spawner.difficulty : difficultyId;
+		Difficulty difficulty = Objects.requireNonNull(
+				LycheeCompat.DIFFICULTIES.get(resolvedDifficultyId),
+				"Difficulty not found: " + resolvedDifficultyId);
+		AreaManager.of(world).addEvent(new SpawnMobAreaEvent(area, spawner, spawnerId, difficulty, resolvedDifficultyId));
 	}
 }

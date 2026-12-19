@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.network.SOutlinesPacket;
+import snownee.loquat.network.SOutlineModePacket;
 
 public class OutlineCommand {
 
@@ -24,13 +25,15 @@ public class OutlineCommand {
 					ServerPlayer player = source.getPlayerOrException();
 					boolean show = !showOutlinePlayers.contains(player.getUUID());
 					if (show) {
+						SOutlineModePacket.sync(player, true);
 						SOutlinesPacket.outlines(player, Long.MAX_VALUE, false, false, manager.areas());
 						showOutlinePlayers.add(source.getEntityOrException().getUUID());
 					} else {
+						SOutlineModePacket.sync(player, false);
 						SOutlinesPacket.outlines(player, Long.MIN_VALUE, false, false, manager.areas());
 						showOutlinePlayers.remove(source.getEntityOrException().getUUID());
 					}
-					source.sendSuccess(() -> Component.translatable("loquat.command.outline.success", show), true);
+					source.sendSuccess(() -> Component.translatable("loquat.command.outline.success", Boolean.toString(show)), true);
 					return show ? 1 : 0;
 				});
 	}

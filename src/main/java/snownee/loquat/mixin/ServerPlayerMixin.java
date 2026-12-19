@@ -9,15 +9,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import com.google.common.collect.Sets;
-
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.Hooks;
-import snownee.loquat.LoquatConfig;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.Area;
+import snownee.loquat.core.area.PlayerAreaTracker;
 import snownee.loquat.core.select.SelectionManager;
 import snownee.loquat.duck.LoquatServerPlayer;
 
@@ -25,10 +23,12 @@ import snownee.loquat.duck.LoquatServerPlayer;
 public class ServerPlayerMixin implements LoquatServerPlayer {
 
 	@Unique
-	private final Set<Area> loquat$areasIn = Sets.newHashSet();
+	private final PlayerAreaTracker loquat$areaTracker = new PlayerAreaTracker();
 	@Unique
+	@Nullable
 	private RestrictInstance loquat$restriction;
 	@Unique
+	@Nullable
 	private Vec3 loquat$lastGoodPos;
 
 
@@ -43,10 +43,7 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 		} else {
 			loquat$lastGoodPos = player.position();
 		}
-		if (player.tickCount % LoquatConfig.positionCheckInterval != 0) {
-			return;
-		}
-		Hooks.tickServerPlayer(player, this);
+		loquat$areaTracker.tick(player, AreaManager.of(player.serverLevel()));
 	}
 
 	@Inject(method = "teleportTo(DDD)V", at = @At("HEAD"), cancellable = true)
@@ -58,7 +55,7 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 
 	@Override
 	public Set<Area> loquat$getAreasIn() {
-		return loquat$areasIn;
+		return loquat$areaTracker.getAreasIn();
 	}
 
 	@Override
@@ -83,7 +80,7 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 
 	@Override
 	public void loquat$reset() {
-		loquat$areasIn.clear();
+		loquat$areaTracker.reset();
 		loquat$restriction = null;
 		loquat$lastGoodPos = null;
 		ServerPlayer player = (ServerPlayer) (Object) this;

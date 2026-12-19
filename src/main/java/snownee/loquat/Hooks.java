@@ -13,7 +13,6 @@ import org.apache.commons.lang3.mutable.MutableObject;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Sets;
-import com.google.common.collect.Streams;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
@@ -39,6 +38,7 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.RestrictInstance;
+import snownee.loquat.core.RestrictInstance.RestrictBehavior;
 import snownee.loquat.core.area.Area;
 import snownee.loquat.duck.LoquatServerPlayer;
 import snownee.loquat.duck.LoquatStructurePiece;
@@ -47,10 +47,25 @@ import snownee.loquat.util.CommonProxy;
 import snownee.loquat.util.TransformUtil;
 
 public interface Hooks {
+	static List<VoxelShape> addAreaCollisions(List<VoxelShape> shapes, @Nullable Entity entity, AABB expanded) {
+		if (entity == null || entity.getType() != EntityType.PLAYER) {
+			return shapes;
+		}
+		List<VoxelShape> extra = new ArrayList<>();
+		collideWithLoquatAreas(entity, expanded, extra::add);
+		if (extra.isEmpty()) {
+			return shapes;
+		}
+		List<VoxelShape> result = new ArrayList<>(shapes.size() + extra.size());
+		result.addAll(shapes);
+		result.addAll(extra);
+		return result;
+	}
+
 	static void fillFromWorld(AreaManager manager, BlockPos pos, Vec3i size, List<Area> areas) {
 		AABB aabb = new AABB(pos, pos.offset(size));
 		var settings = new StructurePlaceSettings();
-		for (Area area : manager.areas()) {
+		for (Area area : manager.byAABB(aabb).toList()) {
 			if (area.inside(aabb)) {
 				area = TransformUtil.transform(settings, pos.multiply(-1), area);
 				area.setUuid(null);
@@ -102,20 +117,6 @@ public interface Hooks {
 		});
 	}
 
-	static void tickServerPlayer(ServerPlayer player, LoquatServerPlayer loquatPlayer) {
-		AreaManager manager = AreaManager.of(player.serverLevel());
-		long chunkPos = ChunkPos.asLong(player.blockPosition());
-		Set<Area> areasIn = loquatPlayer.loquat$getAreasIn();
-		Streams.concat(manager.byChunk(chunkPos), areasIn.stream()).distinct().toList().forEach(area -> {
-			boolean inside = area.contains(player.getBoundingBox());
-			if (inside && areasIn.add(area)) {
-				CommonProxy.postPlayerEnterArea(player, area);
-			} else if (!inside && areasIn.remove(area)) {
-				CommonProxy.postPlayerLeaveArea(player, area);
-			}
-		});
-	}
-
 	static void prePlaceStructure(ServerLevel serverLevel, ChunkPos chunkPos, ChunkPos chunkPos2) {
 		ChunkPos.rangeClosed(chunkPos, chunkPos2).forEach(chunkPos3 -> {
 			serverLevel.getChunkSource().addRegionTicket(LoquatPlacements.TICKET_TYPE, chunkPos3, 1, chunkPos3);
@@ -137,7 +138,7 @@ public interface Hooks {
 			return;
 		}
 		AABB box = entity.getBoundingBox();
-		MutableObject<RestrictInstance.RestrictBehavior> behavior = new MutableObject<>();
+		MutableObject<@Nullable RestrictBehavior> behavior = new MutableObject<>();
 		Set<Area> enclosing = Sets.newHashSet();
 		instance.areaStream().filter(area -> {
 			return instance.isRestricted(area, RestrictInstance.RestrictBehavior.EXIT) && area.contains(box);
@@ -155,8 +156,9 @@ public interface Hooks {
 			area.getVoxelShape().ifPresent(consumer);
 			behavior.setValue(RestrictInstance.RestrictBehavior.ENTER);
 		});
-		if (behavior.getValue() != null) {
-			CommonProxy.notifyRestriction((Player) entity, behavior.getValue());
+		RestrictBehavior behaviorValue = behavior.getValue();
+		if (behaviorValue != null) {
+			CommonProxy.notifyRestriction((Player) entity, behaviorValue);
 		}
 	}
 

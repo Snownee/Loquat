@@ -32,6 +32,7 @@ public class CanaryEntityCollisionsMixin {
 			boolean includeWorldBorder,
 			CallbackInfoReturnable<List<VoxelShape>> cir,
 			@Local ArrayList<VoxelShape> shapes) {
-		Hooks.collideWithLoquatAreas(entity, box, shapes::add);
+		List<VoxelShape> extra = Hooks.addAreaCollisions(List.of(), entity, box);
+		shapes.addAll(extra);
 	}
 }

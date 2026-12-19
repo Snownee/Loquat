@@ -2,7 +2,7 @@ package snownee.loquat.command;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 
@@ -24,6 +24,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.LoquatConfig;
 import snownee.loquat.command.argument.AreaArgument;
@@ -40,8 +41,16 @@ public class ListCommand {
 					var source = ctx.getSource();
 					var manager = AreaManager.of(source.getLevel());
 					Vec3 position = source.getPosition();
-					var areas = manager.areas().stream()
-							.filter($ -> $.getCenter().distanceTo(position) <= LoquatConfig.nearbyRange)
+					int nearbyRange = LoquatConfig.nearbyRange;
+					AABB aabb = new AABB(
+							position.x - nearbyRange,
+							position.y - nearbyRange,
+							position.z - nearbyRange,
+							position.x + nearbyRange,
+							position.y + nearbyRange,
+							position.z + nearbyRange);
+					var areas = manager.byAABB(aabb)
+							.filter($ -> $.getCenter().distanceTo(position) <= nearbyRange)
 							.toList();
 					return list(ctx, areas);
 				})
@@ -55,7 +64,7 @@ public class ListCommand {
 		var source = ctx.getSource();
 		var manager = AreaManager.of(source.getLevel());
 		@Nullable ServerPlayer player = source.getPlayer();
-		List<UUID> selectedAreas = player == null ? List.of() : SelectionManager.of(player).getSelectedAreas();
+		Set<UUID> selectedAreas = player == null ? Set.of() : SelectionManager.of(player).getSelectedAreas();
 		source.sendSystemMessage(Component.translatable("loquat.command.list.total", areas.size())
 				.withStyle(ChatFormatting.YELLOW)
 				.append(Component.translatable("loquat.command.list.refresh")
@@ -87,7 +96,7 @@ public class ListCommand {
 			component.append(" ");
 
 			List<MutableComponent> lines = Lists.newArrayList();
-			lines.add(Component.literal("UUID: ").append(Objects.requireNonNull(area.getUuid()).toString()));
+			lines.add(Component.literal("UUID: ").append(area.getUuid().toString()));
 			if (!area.getTags().isEmpty()) {
 				String tags = Joiner.on(", ").join(area.getTags());
 				lines.add(Component.translatable("loquat.command.list.more.tags", tags));

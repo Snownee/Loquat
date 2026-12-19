@@ -8,9 +8,12 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.area.AABBArea;
 import snownee.loquat.core.area.Area;
+import snownee.loquat.core.select.PosSelection;
+import snownee.loquat.core.select.SelectionManager;
 import snownee.loquat.network.SSyncSelectionPacket;
 
 public class CreateCommand {
@@ -19,19 +22,33 @@ public class CreateCommand {
 		return Commands.literal("create")
 				.requires(CommandSourceStack::isPlayer)
 				.executes(ctx -> {
-					var selection = LoquatCommand.getSingleSelectionAndClear(ctx);
-					var source = ctx.getSource();
-					SSyncSelectionPacket.sync(source.getPlayerOrException());
-					var area = new AABBArea(selection.toAABB());
-					return addArea(source, area);
+					ServerPlayer player = ctx.getSource().getPlayerOrException();
+					var selections = SelectionManager.of(player).getSelections();
+					if (selections.isEmpty()) {
+						throw LoquatCommand.EMPTY_SELECTION.create();
+					}
+					AABBArea area;
+					try {
+						area = new AABBArea(selections.stream().map(PosSelection::toAABB).toList());
+					} catch (IllegalArgumentException e) {
+						throw LoquatCommand.INVALID_AREA.create();
+					}
+					selections.clear();
+					SSyncSelectionPacket.sync(player);
+					return addArea(ctx.getSource(), area);
 				})
 				.then(Commands.literal("box")
 						.then(Commands.argument("begin", Vec3Argument.vec3(false))
 								.then(Commands.argument("end", Vec3Argument.vec3(false))
 										.executes(ctx -> {
-											var begin = Vec3Argument.getVec3(ctx, "begin");
-											var end = Vec3Argument.getVec3(ctx, "end");
-											var area = AABBArea.of(begin, end);
+											AABBArea area;
+											try {
+												var begin = Vec3Argument.getVec3(ctx, "begin");
+												var end = Vec3Argument.getVec3(ctx, "end");
+												area = AABBArea.of(begin, end);
+											} catch (IllegalArgumentException e) {
+												throw LoquatCommand.INVALID_AREA.create();
+											}
 											return addArea(ctx.getSource(), area);
 										})
 								)

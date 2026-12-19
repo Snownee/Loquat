@@ -1,31 +1,17 @@
 package snownee.loquat.core.area;
 
-import java.util.ArrayList;
 import java.util.List;
 
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+
 import net.minecraft.world.phys.AABB;
 import snownee.loquat.util.AABBSerializer;
 
 public record Zone(List<AABB> aabbs) {
 
-	public static Zone deserialize(CompoundTag data) {
-		ListTag list = data.getList("AABBs", Tag.TAG_LIST);
-		List<AABB> aabbs = new ArrayList<>();
-		for (int i = 0; i < list.size(); i++) {
-			aabbs.add(AABBSerializer.read(list.getList(i)));
-		}
-		return new Zone(List.copyOf(aabbs));
-	}
+	public static final Codec<Zone> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+			AABBSerializer.CODEC.listOf().fieldOf("AABBs").forGetter(Zone::aabbs)
+	).apply(instance, Zone::new));
 
-	public CompoundTag serialize(CompoundTag data) {
-		ListTag list = new ListTag();
-		for (AABB aabb : aabbs) {
-			list.add(AABBSerializer.write(aabb));
-		}
-		data.put("AABBs", list);
-		return data;
-	}
 }

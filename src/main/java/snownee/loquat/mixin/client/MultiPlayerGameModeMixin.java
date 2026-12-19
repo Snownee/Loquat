@@ -1,5 +1,7 @@
 package snownee.loquat.mixin.client;
 
+import java.util.Objects;
+
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -28,7 +30,7 @@ public class MultiPlayerGameModeMixin {
 					target = "Lnet/minecraft/client/tutorial/Tutorial;onDestroyBlock(Lnet/minecraft/client/multiplayer/ClientLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;F)V"),
 			cancellable = true)
 	private void loquat$startDestroyBlock(BlockPos pos, Direction face, CallbackInfoReturnable<Boolean> cir) {
-		if (SelectionManager.isHoldingTool(minecraft.player)) {
+		if (SelectionManager.isHoldingTool(Objects.requireNonNull(minecraft.player))) {
 			CSelectionClickPacket.send(pos);
 			cir.setReturnValue(true);
 		}
@@ -41,7 +43,7 @@ public class MultiPlayerGameModeMixin {
 					target = "Lnet/minecraft/client/tutorial/Tutorial;onDestroyBlock(Lnet/minecraft/client/multiplayer/ClientLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;F)V"),
 			cancellable = true)
 	private void loquat$continueDestroyBlock(BlockPos posBlock, Direction directionFacing, CallbackInfoReturnable<Boolean> cir) {
-		if (SelectionManager.isHoldingTool(minecraft.player)) {
+		if (SelectionManager.isHoldingTool(Objects.requireNonNull(minecraft.player))) {
 			cir.setReturnValue(true);
 		}
 	}

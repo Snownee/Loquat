@@ -1,6 +1,8 @@
 package snownee.loquat.network;
 
 import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -45,25 +47,27 @@ public class SOutlinesPacket extends PacketHandler {
 			return null;
 		}
 		long expire = buf.readVarLong();
-		if (expire == Long.MIN_VALUE) {
-			expire = level.getGameTime() + 10;
-		}
-		LoquatClient client = LoquatClient.get();
 		boolean clear = buf.readBoolean();
-		if (clear) {
-			client.clearDebugAreas();
-		}
 		boolean highlight = buf.readBoolean();
-		var outlines = highlight ? client.highlightOutlines : client.normalOutlines;
-		CompoundTag tag = buf.readNbt();
-		for (Area area : AreaManager.loadAreas(tag.getList("0", Tag.TAG_COMPOUND))) {
-			var debugData = outlines.get(area.getUuid());
-			debugData = new LoquatClient.RenderDebugData(
-					area,
-					highlight ? LoquatClient.DebugAreaType.HIGHLIGHT : LoquatClient.DebugAreaType.NORMAL,
-					expire);
-			outlines.put(area.getUuid(), debugData);
-		}
-		return null;
+		CompoundTag tag = Objects.requireNonNull(buf.readNbt());
+		List<Area> areas = AreaManager.loadAreas(tag.getList("0", Tag.TAG_COMPOUND));
+		return executor.apply(() -> {
+			long resolvedExpire = expire;
+			if (resolvedExpire == Long.MIN_VALUE) {
+				resolvedExpire = level.getGameTime() + 10;
+			}
+			LoquatClient client = LoquatClient.get();
+			if (clear) {
+				client.clearDebugAreas();
+			}
+			var outlines = highlight ? client.highlightOutlines : client.normalOutlines;
+			for (Area area : areas) {
+				var debugData = new LoquatClient.RenderDebugData(
+						area,
+						highlight ? LoquatClient.DebugAreaType.HIGHLIGHT : LoquatClient.DebugAreaType.NORMAL,
+						resolvedExpire);
+				outlines.put(area.getUuid(), debugData);
+			}
+		});
 	}
 }
