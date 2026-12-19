@@ -30,6 +30,7 @@ public class ReplaceCommand {
 							if (area.getAttachedData() != null) {
 								replacement.setAttachedData(area.getAttachedData().copy());
 							}
+							replacement.getCommandGroups().addAll(area.getCommandGroups());
 							var source = ctx.getSource();
 							var areaManager = AreaManager.of(source.getLevel());
 							areaManager.remove(area.getUuid());

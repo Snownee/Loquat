@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -37,6 +38,8 @@ import snownee.loquat.client.AreaOutlineColors;
 import snownee.loquat.client.LoquatClient;
 import snownee.loquat.client.LoquatClientConfig;
 import snownee.loquat.core.RestrictInstance;
+import snownee.loquat.core.area.AreaCommandConfig;
+import snownee.loquat.core.area.AreaCommandGroup;
 import snownee.loquat.core.select.SelectionManager;
 import snownee.loquat.gui.AreaGuiAction;
 import snownee.loquat.gui.AreaGuiResult;
@@ -53,7 +56,8 @@ public final class AreaGuiScreen extends Screen {
 		DETAILS,
 		PALETTE,
 		FORM,
-		CONFIRM
+		CONFIRM,
+		COMMANDS
 	}
 
 	private enum Group {
@@ -61,6 +65,7 @@ public final class AreaGuiScreen extends Screen {
 		CONTENT("loquat.gui.group.content"),
 		MANAGE("loquat.gui.group.manage"),
 		ACCESS("loquat.gui.group.access"),
+		AUTOMATION("loquat.gui.group.automation"),
 		SPAWN("loquat.gui.group.spawn");
 
 		final String key;
@@ -83,6 +88,7 @@ public final class AreaGuiScreen extends Screen {
 				UiIcon.SHIELD,
 				Group.MANAGE),
 		RESTRICTIONS("loquat.gui.action.restrictions", "loquat.gui.action.restrictions.desc", UiIcon.SHIELD, Group.ACCESS),
+		COMMANDS("loquat.gui.action.commands", "loquat.gui.action.commands.desc", UiIcon.COMMAND, Group.AUTOMATION),
 		SPAWN("loquat.gui.action.spawn", "loquat.gui.action.spawn.desc", UiIcon.CUBE, Group.SPAWN);
 
 		final String titleKey;
@@ -235,6 +241,91 @@ public final class AreaGuiScreen extends Screen {
 	@Nullable
 	private Component errorBanner;
 	private final AreaGuiToasts toasts = new AreaGuiToasts();
+
+	// ---- Commands editor state -------------------------------------------------------------------
+	private static final int MAX_GROUPS_PER_TRIGGER = AreaCommandConfig.MAX_GROUPS_PER_TRIGGER;
+	private static final int MAX_COMMANDS_PER_GROUP = AreaCommandConfig.MAX_COMMANDS;
+	private static final int MAX_COMMAND_LENGTH = AreaCommandConfig.MAX_COMMAND_LENGTH;
+
+	private static final class CommandRow {
+		final TextInput input;
+		@Nullable
+		final String saved;
+		@Nullable
+		String error;
+
+		CommandRow(@Nullable String saved) {
+			this.saved = saved;
+			input = new TextInput(MAX_COMMAND_LENGTH + 1, TextInput::plainChar);
+			if (saved != null) {
+				input.setValue(saved);
+			}
+		}
+
+		boolean isNew() {
+			return saved == null;
+		}
+
+		boolean isDirty() {
+			return saved == null || !input.value().equals(saved);
+		}
+	}
+
+	private enum DragKind {
+		NONE,
+		GROUP,
+		COMMAND
+	}
+
+	private enum CommandsFilter {
+		ALL("loquat.gui.commands.tab.all"),
+		ENTER("loquat.gui.commands.tab.enter"),
+		LEAVE("loquat.gui.commands.tab.leave");
+
+		final String key;
+
+		CommandsFilter(String key) {
+			this.key = key;
+		}
+
+		boolean matches(boolean enter) {
+			return this == ALL || (this == ENTER) == enter;
+		}
+	}
+
+	private record DragRow(boolean command, int index, float y, float h) {
+	}
+
+	@Nullable
+	private UUID commandsArea;
+	private CommandsFilter commandsFilter = CommandsFilter.ALL;
+	private int commandsGroup = -1;
+	private boolean commandsDraft;
+	private boolean commandsDraftEnter = true;
+	private Vec3 commandsDraftPos = Vec3.ZERO;
+	private final List<CommandRow> commandRows = new ArrayList<>();
+	private final TextInput commandPosX = new TextInput(32, TextInput::plainChar);
+	private final TextInput commandPosY = new TextInput(32, TextInput::plainChar);
+	private final TextInput commandPosZ = new TextInput(32, TextInput::plainChar);
+	@Nullable
+	private String commandPosError;
+	@Nullable
+	private Consumer<String> commandFailureRestore;
+	@Nullable
+	private String modalMessageKey;
+	private Object[] modalMessageArgs = new Object[0];
+	private boolean modalDanger = true;
+	private String modalConfirmLabelKey = "loquat.gui.button.confirm";
+	@Nullable
+	private Runnable modalConfirmAction;
+	@Nullable
+	private Runnable modalCancelAction;
+	private DragKind dragKind = DragKind.NONE;
+	private int dragFrom = -1;
+	private int dragTo = -1;
+	private int dragOver = -1;
+	private boolean dragAfter;
+	private final List<DragRow> dragRows = new ArrayList<>();
 
 	// ---- Per-frame render context ----------------------------------------------------------------
 	@Nullable
@@ -477,7 +568,7 @@ public final class AreaGuiScreen extends Screen {
 				}
 			}
 			case PALETTE -> root = AreaGuiUiState.RootMode.PALETTE;
-			case FORM, CONFIRM -> {
+			case FORM, CONFIRM, COMMANDS -> {
 				if (focusedArea != null && findEntry(focusedArea) != null) {
 					root = AreaGuiUiState.RootMode.DETAILS;
 					focus = focusedArea.toString();
@@ -519,6 +610,30 @@ public final class AreaGuiScreen extends Screen {
 		}
 		state = newState;
 		Component message = Component.translatable(result.messageKey(), result.args().toArray());
+		if (AreaGuiAction.isCommandEdit(action)) {
+			if (result.success()) {
+				commandFailureRestore = null;
+				errorBanner = null;
+				if (leftMode == LeftMode.COMMANDS) {
+					if (action instanceof AreaGuiAction.AddCommandGroup) {
+						openLastCommandGroupAfterCreate();
+					} else {
+						reloadCommandEditorAfterSave();
+					}
+				}
+			} else {
+				Consumer<String> restore = commandFailureRestore;
+				commandFailureRestore = null;
+				if (restore != null) {
+					restore.accept(message.getString());
+				}
+				showToast(message, true);
+				errorBanner = message;
+			}
+			validateLeftScope();
+			syncPreview();
+			return;
+		}
 		boolean noChange = !result.success() && "loquat.command.nothingChanged".equals(result.messageKey());
 		showToast(message, !result.success() && !noChange);
 		if (!result.success() && !noChange) {
@@ -612,7 +727,19 @@ public final class AreaGuiScreen extends Screen {
 		}
 		if (focusedArea != null && findEntry(focusedArea) == null) {
 			focusedArea = null;
-			closeLeft();
+			doCloseLeft();
+			return;
+		}
+		if (leftMode == LeftMode.COMMANDS) {
+			List<UUID> targets = resolveScope();
+			if (targets.size() != 1 || commandsArea == null || !targets.get(0).equals(commandsArea) ||
+					findEntry(commandsArea) == null) {
+				doCloseLeft();
+				return;
+			}
+			if (!commandsDraft && commandsGroup >= 0 && currentCommandGroup() == null) {
+				leaveCommandGroupToList();
+			}
 			return;
 		}
 		if (leftMode == LeftMode.DETAILS) {
@@ -634,6 +761,10 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void onCardClicked(UUID uuid) {
+		requestCommandLeave(() -> onCardClickedImpl(uuid));
+	}
+
+	private void onCardClickedImpl(UUID uuid) {
 		if (uuid.equals(focusedArea) && leftMode != LeftMode.NONE) {
 			closeLeft();
 		} else {
@@ -690,6 +821,10 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void closeLeft() {
+		requestCommandLeave(this::doCloseLeft);
+	}
+
+	private void doCloseLeft() {
 		transitionLeft(LeftMode.NONE);
 		focusedArea = null;
 		activeInput = null;
@@ -700,11 +835,29 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void goBack() {
+		requestCommandLeave(this::doGoBack);
+	}
+
+	private void doGoBack() {
 		if (leftMode == LeftMode.NONE) {
 			return;
 		}
 		activeInput = null;
 		errorBanner = null;
+		if (leftMode == LeftMode.COMMANDS) {
+			if (commandsDraft || commandsGroup >= 0) {
+				leaveCommandGroupToList();
+				return;
+			}
+			focusedId = null;
+			resetScroll("left");
+			if (focusedArea != null && findEntry(focusedArea) != null) {
+				transitionLeft(LeftMode.DETAILS);
+			} else {
+				restorePalette();
+			}
+			return;
+		}
 		switch (leftMode) {
 			case DETAILS -> closeLeft();
 			case PALETTE -> closeLeft();
@@ -739,6 +892,9 @@ public final class AreaGuiScreen extends Screen {
 
 	private void transitionLeft(LeftMode mode) {
 		LeftMode previous = leftMode;
+		if (mode != LeftMode.COMMANDS && previous == LeftMode.COMMANDS) {
+			clearCommandsEditorState();
+		}
 		if (mode != LeftMode.NONE) {
 			if (previous != LeftMode.NONE) {
 				leftPageProgress = 0F;
@@ -763,7 +919,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private static int pageOrder(LeftMode mode) {
 		return switch (mode) {
-			case FORM -> 2;
+			case FORM, COMMANDS -> 2;
 			case CONFIRM -> 3;
 			default -> 1;
 		};
@@ -903,6 +1059,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private void openPaletteAction(OpKind op) {
 		switch (op) {
+			case COMMANDS -> openCommandsPanel();
 			case COLOR, TAGS, PLACE, RESTRICTIONS, SPAWN -> openForm(op);
 			case EMPTY, DELETE, CLEAR_EVENTS -> openConfirmFromPalette(op);
 			default -> {
@@ -917,6 +1074,7 @@ public final class AreaGuiScreen extends Screen {
 		scopeAll = false;
 		explicitScope = List.of(focusedArea);
 		switch (op) {
+			case COMMANDS -> openCommandsPanel();
 			case COLOR, TAGS, PLACE, RESTRICTIONS, SPAWN -> openForm(op);
 			case EMPTY, DELETE, CLEAR_EVENTS -> openConfirmFromPalette(op);
 			default -> {
@@ -934,10 +1092,12 @@ public final class AreaGuiScreen extends Screen {
 
 	// ---- Actions ---------------------------------------------------------------------------------
 
-	private void submit(AreaGuiAction action) {
+	private boolean submit(AreaGuiAction action) {
 		if (AreaGuiStore.sendAction(action)) {
 			errorBanner = null;
+			return true;
 		}
+		return false;
 	}
 
 	private void submitColor() {
@@ -1050,6 +1210,10 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void unselect(UUID uuid) {
+		requestCommandLeave(() -> doUnselect(uuid));
+	}
+
+	private void doUnselect(UUID uuid) {
 		if (AreaGuiStore.pendingAction() != null) {
 			return;
 		}
@@ -1153,8 +1317,29 @@ public final class AreaGuiScreen extends Screen {
 			return false;
 		}
 		int key = event.key();
+		if (leftMode == LeftMode.COMMANDS && modalMessageKey != null) {
+			if (key == ALT_LEFT || key == ALT_RIGHT || event.isEscape() || key == 259) {
+				playClick();
+				dismissModal(false);
+				return true;
+			}
+			if (key == 258) {
+				cycleModalFocus(event.hasShiftDown());
+				return true;
+			}
+			if (key == 257 || key == 335) {
+				if (focusedId != null && focusedId.startsWith("commands:modal:")) {
+					activateFocused();
+				}
+				return true;
+			}
+			return true;
+		}
+		if (leftMode == LeftMode.COMMANDS && AreaGuiStore.isBusy()) {
+			return true;
+		}
 		if (key == ALT_LEFT || key == ALT_RIGHT) {
-			closeGui();
+			requestCloseGui();
 			return true;
 		}
 		if (AreaGuiCamera.isCapturing() || AreaGuiCamera.isPanning()) {
@@ -1164,6 +1349,14 @@ public final class AreaGuiScreen extends Screen {
 			return true;
 		}
 		if (event.isEscape()) {
+			if (leftMode == LeftMode.COMMANDS) {
+				if (commandsDraft || commandsGroup >= 0) {
+					requestCommandLeave(this::leaveCommandGroupToList);
+				} else {
+					requestCommandLeave(this::doCloseLeft);
+				}
+				return true;
+			}
 			if (leftMode != LeftMode.NONE) {
 				closeLeft();
 			} else {
@@ -1172,6 +1365,11 @@ public final class AreaGuiScreen extends Screen {
 			return true;
 		}
 		if (key == 258) { // Tab / Shift+Tab focus cycling
+			if (leftMode == LeftMode.COMMANDS && activeInput != null && isCommandsInput(activeInput) &&
+					isCommandsInputDirty()) {
+				attemptCommitActiveCommandInput();
+				return true;
+			}
 			cycleFocus(event.hasShiftDown());
 			return true;
 		}
@@ -1179,7 +1377,7 @@ public final class AreaGuiScreen extends Screen {
 		if (key == 75 && ctrl) { // Ctrl+K: operations for all selected areas
 			if (state != null && AreaGuiStore.pendingAction() == null) {
 				playClick();
-				openPaletteAll();
+				requestCommandLeave(this::openPaletteAll);
 			}
 			return true;
 		}
@@ -1281,6 +1479,45 @@ public final class AreaGuiScreen extends Screen {
 		lastMouseY = event.y();
 		keyboardFocusVisible = false;
 		int button = event.button();
+		if (leftMode == LeftMode.COMMANDS) {
+			if (modalMessageKey != null) {
+				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+					Hot clicked = hotAt(event.x(), event.y());
+					if (clicked != null && clicked.enabled && clicked.id.startsWith("commands:modal:")) {
+						focusedId = clicked.focusable ? clicked.id : focusedId;
+						flashPress(clicked.id);
+						playClick();
+						if (clicked.action != null) {
+							clicked.action.run();
+						}
+					}
+				}
+				return true;
+			}
+			if (AreaGuiStore.isBusy()) {
+				return true;
+			}
+			if (activeInput != null && isCommandsInput(activeInput) && isCommandsInputDirty()) {
+				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+					Hot clicked = hotAt(event.x(), event.y());
+					if (clicked != null && clicked.enabled && clicked.input == activeInput) {
+						// Clicking inside the active field only moves the caret.
+					} else if (clicked != null && clicked.enabled && discardActiveRowForHot(clicked)) {
+						// Deleting the row containing the draft: let the normal handling run.
+					} else if (clicked != null && clicked.enabled && clicked.action != null &&
+							isCommandLeaveHot(clicked)) {
+						requestCommandLeave(clicked.action);
+						return true;
+					} else {
+						attemptCommitActiveCommandInput();
+						return true;
+					}
+				} else {
+					attemptCommitActiveCommandInput();
+					return true;
+				}
+			}
+		}
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !isOverUi(event.x(), event.y())) {
 			endSelectionDrag();
 			activeInput = null;
@@ -1380,6 +1617,10 @@ public final class AreaGuiScreen extends Screen {
 			AreaGuiCamera.pan(dragX, dragY, minecraft.gameRenderer.getMainCamera().getFov(), height);
 			return true;
 		}
+		if (dragKind != DragKind.NONE) {
+			updateDragTarget(event.y());
+			return true;
+		}
 		if (scrollDrag == null) {
 			return false;
 		}
@@ -1396,6 +1637,12 @@ public final class AreaGuiScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
+		if (dragKind != DragKind.NONE) {
+			if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+				finishDrag();
+			}
+			return true;
+		}
 		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && selecting) {
 			endSelectionDrag();
 			return true;
@@ -1551,6 +1798,34 @@ public final class AreaGuiScreen extends Screen {
 		}
 	}
 
+	private void cycleModalFocus(boolean backward) {
+		List<Hot> modalFocusables = new ArrayList<>();
+		for (Hot hot : focusables) {
+			if (hot.id.startsWith("commands:modal:")) {
+				modalFocusables.add(hot);
+			}
+		}
+		if (modalFocusables.isEmpty()) {
+			return;
+		}
+		keyboardFocusVisible = true;
+		int index = -1;
+		for (int i = 0; i < modalFocusables.size(); i++) {
+			if (modalFocusables.get(i).id.equals(focusedId)) {
+				index = i;
+				break;
+			}
+		}
+		int next;
+		if (backward) {
+			next = index <= 0 ? modalFocusables.size() - 1 : index - 1;
+		} else {
+			next = index < 0 || index >= modalFocusables.size() - 1 ? 0 : index + 1;
+		}
+		focusedId = modalFocusables.get(next).id;
+		activeInput = null;
+	}
+
 	private boolean activateFocused() {
 		if (focusedId == null) {
 			return false;
@@ -1654,6 +1929,7 @@ public final class AreaGuiScreen extends Screen {
 		layout();
 		hits.clear();
 		focusables.clear();
+		dragRows.clear();
 		enterAction = null;
 		defaultEnterAction = null;
 		hoveredCard = null;
@@ -2287,7 +2563,7 @@ public final class AreaGuiScreen extends Screen {
 
 		// Header controls (registered before the cards so the cards never shadow them).
 		float closeX = cx + cw - btn;
-		drawIconButton("right:close", closeX, headerY, UiIcon.CLOSE, List.of(tc("loquat.gui.button.close")), true, false, false, this::closeGui);
+		drawIconButton("right:close", closeX, headerY, UiIcon.CLOSE, List.of(tc("loquat.gui.button.close")), true, false, false, this::requestCloseGui);
 		float toggleX = closeX - 4F - btn;
 		boolean outlinePending = AreaGuiStore.pendingAction() instanceof AreaGuiAction.SetOutlineMode;
 		boolean outlineEnabled = state != null && !busy;
@@ -2575,6 +2851,10 @@ public final class AreaGuiScreen extends Screen {
 			case PALETTE -> tr("loquat.gui.header.actions");
 			case FORM -> formKind != null ? tr(formKind.titleKey) : tr("loquat.gui.header.actions");
 			case CONFIRM -> tr("loquat.gui.header.confirm");
+			case COMMANDS -> modalMessageKey != null ? tr("loquat.gui.header.confirm") :
+					(commandsDraft ? tr("loquat.gui.commands.newGroup") :
+							(commandsGroup >= 0 ? tr("loquat.gui.commands.group", commandsGroup + 1) :
+									tr("loquat.gui.action.commands")));
 			default -> "";
 		};
 		drawIconButton(
@@ -2640,6 +2920,7 @@ public final class AreaGuiScreen extends Screen {
 				case PALETTE -> y = renderPaletteBody(bodyCx, cw, y);
 				case FORM -> y = renderFormBody(bodyCx, cw, y);
 				case CONFIRM -> y = renderConfirmBody(bodyCx, cw, y);
+				case COMMANDS -> y = renderCommandsBody(bodyCx, cw, y);
 				default -> {
 				}
 			}
@@ -2913,6 +3194,7 @@ public final class AreaGuiScreen extends Screen {
 		return switch (op) {
 			case PLACE -> state.programs().isEmpty() ? tr("loquat.gui.reason.noPrograms") : null;
 			case RESTRICTIONS -> count != 1 ? tr("loquat.gui.reason.singleOnly") : null;
+			case COMMANDS -> count != 1 ? tr("loquat.gui.reason.singleOnly") : null;
 			case SPAWN -> {
 				if (count != 1) {
 					yield tr("loquat.gui.reason.singleOnly");
@@ -2959,6 +3241,1273 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	// ---- Forms -----------------------------------------------------------------------------------
+
+	// ---- Commands editor -------------------------------------------------------------------------
+
+	private void openCommandsPanel() {
+		List<UUID> targets = resolveScope();
+		if (targets.size() != 1) {
+			return;
+		}
+		AreaGuiState.AreaEntry entry = findEntry(targets.get(0));
+		if (entry == null) {
+			return;
+		}
+		clearCommandsEditorState();
+		commandsArea = entry.uuid();
+		commandsFilter = CommandsFilter.ALL;
+		commandsGroup = -1;
+		errorBanner = null;
+		activeInput = null;
+		focusedId = null;
+		resetScroll("left");
+		transitionLeft(LeftMode.COMMANDS);
+		syncPreview();
+	}
+
+	@Nullable
+	private AreaGuiState.AreaEntry commandsEntry() {
+		return commandsArea == null ? null : findEntry(commandsArea);
+	}
+
+	@Nullable
+	private AreaCommandGroup currentCommandGroup() {
+		AreaGuiState.AreaEntry entry = commandsEntry();
+		if (entry == null || commandsGroup < 0) {
+			return null;
+		}
+		List<AreaCommandGroup> groups = entry.commands().groups();
+		return commandsGroup < groups.size() ? groups.get(commandsGroup) : null;
+	}
+
+	private void clearCommandsEditorState() {
+		if (activeInput != null && isCommandsInput(activeInput)) {
+			activeInput = null;
+		}
+		commandsArea = null;
+		commandsFilter = CommandsFilter.ALL;
+		commandsGroup = -1;
+		commandsDraft = false;
+		commandsDraftEnter = true;
+		commandsDraftPos = Vec3.ZERO;
+		commandRows.clear();
+		commandPosX.clear();
+		commandPosY.clear();
+		commandPosZ.clear();
+		commandPosError = null;
+		commandFailureRestore = null;
+		modalMessageKey = null;
+		modalMessageArgs = new Object[0];
+		modalDanger = true;
+		modalConfirmLabelKey = "loquat.gui.button.confirm";
+		modalConfirmAction = null;
+		modalCancelAction = null;
+		dragKind = DragKind.NONE;
+		dragFrom = -1;
+		dragTo = -1;
+		dragOver = -1;
+		dragAfter = false;
+		dragRows.clear();
+	}
+
+	private void leaveCommandGroupToList() {
+		commandsGroup = -1;
+		commandsDraft = false;
+		commandsDraftEnter = true;
+		commandsDraftPos = Vec3.ZERO;
+		commandRows.clear();
+		commandPosError = null;
+		activeInput = null;
+		focusedId = null;
+		errorBanner = null;
+		resetScroll("left");
+	}
+
+	private void reloadCommandEditorAfterSave() {
+		if (leftMode != LeftMode.COMMANDS) {
+			return;
+		}
+		if (commandsGroup >= 0) {
+			AreaCommandGroup group = currentCommandGroup();
+			if (group == null) {
+				leaveCommandGroupToList();
+			} else {
+				loadCommandGroupInputs(group);
+			}
+		}
+	}
+
+	private void openLastCommandGroupAfterCreate() {
+		AreaGuiState.AreaEntry entry = commandsEntry();
+		if (entry == null) {
+			return;
+		}
+		List<AreaCommandGroup> groups = entry.commands().groups();
+		if (groups.isEmpty()) {
+			return;
+		}
+		commandsGroup = groups.size() - 1;
+		loadCommandGroupInputs(groups.get(commandsGroup));
+		errorBanner = null;
+		resetScroll("left");
+	}
+
+	private void loadCommandGroupInputs(AreaCommandGroup group) {
+		commandsDraft = false;
+		setCommandPosFields(group.pos());
+		commandRows.clear();
+		for (String command : group.commands()) {
+			commandRows.add(new CommandRow(command));
+		}
+		activeInput = null;
+		focusedId = null;
+	}
+
+	private void setCommandPosFields(Vec3 pos) {
+		commandPosX.setValue(formatCoord(pos.x));
+		commandPosY.setValue(formatCoord(pos.y));
+		commandPosZ.setValue(formatCoord(pos.z));
+		commandPosError = null;
+	}
+
+	private static String formatCoord(double value) {
+		double rounded = Math.rint(value);
+		if (value == rounded && Math.abs(value) < 1e15) {
+			return Long.toString((long) rounded);
+		}
+		return Double.toString(value);
+	}
+
+	@Nullable
+	private Vec3 parsePositionInputs() {
+		try {
+			double x = Double.parseDouble(commandPosX.value().trim());
+			double y = Double.parseDouble(commandPosY.value().trim());
+			double z = Double.parseDouble(commandPosZ.value().trim());
+			if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+				return null;
+			}
+			return new Vec3(x, y, z);
+		} catch (NumberFormatException e) {
+			return null;
+		}
+	}
+
+	private static String normalizeCommandInput(String raw) {
+		String command = raw.trim();
+		if (command.startsWith("/")) {
+			command = command.substring(1).trim();
+		}
+		return command;
+	}
+
+	private boolean isCommandsInput(TextInput input) {
+		if (input == commandPosX || input == commandPosY || input == commandPosZ) {
+			return true;
+		}
+		for (CommandRow row : commandRows) {
+			if (row.input == input) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	@Nullable
+	private CommandRow commandRowOf(TextInput input) {
+		for (CommandRow row : commandRows) {
+			if (row.input == input) {
+				return row;
+			}
+		}
+		return null;
+	}
+
+	private boolean isCommandsInputDirty() {
+		if (activeInput == null || !isCommandsInput(activeInput)) {
+			return false;
+		}
+		if (activeInput == commandPosX || activeInput == commandPosY || activeInput == commandPosZ) {
+			Vec3 parsed = parsePositionInputs();
+			if (commandsDraft) {
+				return parsed == null || !parsed.equals(commandsDraftPos);
+			}
+			AreaCommandGroup group = currentCommandGroup();
+			if (group == null) {
+				return false;
+			}
+			return parsed == null || !parsed.equals(group.pos());
+		}
+		CommandRow row = commandRowOf(activeInput);
+		return row != null && row.isDirty();
+	}
+
+	private boolean hasDirtyCommandsInput() {
+		return leftMode == LeftMode.COMMANDS && isCommandsInputDirty();
+	}
+
+	private void attemptCommitActiveCommandInput() {
+		if (AreaGuiStore.isBusy() || activeInput == null) {
+			return;
+		}
+		TextInput input = activeInput;
+		if (!isCommandsInput(input)) {
+			return;
+		}
+		if (!isCommandsInputDirty()) {
+			activeInput = null;
+			return;
+		}
+		if (input == commandPosX || input == commandPosY || input == commandPosZ) {
+			commitCommandPosition(input);
+		} else {
+			CommandRow row = commandRowOf(input);
+			if (row != null) {
+				commitCommandRow(row);
+			}
+		}
+	}
+
+	private void commitCommandPosition(TextInput source) {
+		if (commandsArea == null || AreaGuiStore.isBusy()) {
+			return;
+		}
+		Vec3 parsed = parsePositionInputs();
+		if (parsed == null) {
+			commandPosError = tr("loquat.gui.error.invalidPosition");
+			activeInput = source;
+			return;
+		}
+		if (commandsDraft) {
+			commandsDraftPos = parsed;
+			setCommandPosFields(parsed);
+			activeInput = null;
+			focusedId = null;
+			return;
+		}
+		AreaCommandGroup group = currentCommandGroup();
+		if (group == null) {
+			return;
+		}
+		if (parsed.equals(group.pos())) {
+			commandPosX.setValue(formatCoord(group.pos().x));
+			commandPosY.setValue(formatCoord(group.pos().y));
+			commandPosZ.setValue(formatCoord(group.pos().z));
+			commandPosError = null;
+			activeInput = null;
+			focusedId = null;
+			return;
+		}
+		AreaGuiAction action = new AreaGuiAction.SetCommandGroupPos(
+				commandsArea,
+				commandsGroup,
+				parsed);
+		final String focus = source == commandPosX ? "commands:pos:x" :
+				(source == commandPosY ? "commands:pos:y" : "commands:pos:z");
+		commandFailureRestore = message -> {
+			commandPosError = message;
+			activeInput = source;
+			focusedId = focus;
+		};
+		commandPosError = null;
+		activeInput = null;
+		focusedId = null;
+		if (!submit(action)) {
+			commandFailureRestore = null;
+			activeInput = source;
+		}
+	}
+
+	private void commitCommandRow(CommandRow row) {
+		if (!row.isDirty()) {
+			activeInput = null;
+			focusedId = null;
+			return;
+		}
+		if (commandsArea == null || (!commandsDraft && currentCommandGroup() == null) || AreaGuiStore.isBusy()) {
+			return;
+		}
+		int index = commandRows.indexOf(row);
+		String command = normalizeCommandInput(row.input.value());
+		if (command.isEmpty()) {
+			row.error = tr("loquat.gui.error.commandEmpty");
+			activeInput = row.input;
+			return;
+		}
+		if (command.length() > MAX_COMMAND_LENGTH) {
+			row.error = tr("loquat.gui.error.commandTooLong", MAX_COMMAND_LENGTH);
+			activeInput = row.input;
+			return;
+		}
+		AreaGuiAction action;
+		if (row.isNew()) {
+			if (index != commandRows.size() - 1) {
+				return;
+			}
+			if (commandsDraft) {
+				action = new AreaGuiAction.AddCommandGroup(
+						commandsArea,
+						commandsDraftEnter,
+						commandsDraftPos,
+						command);
+				final String focus = "commands:cmd:" + index;
+				commandFailureRestore = message -> {
+					row.error = message;
+					activeInput = row.input;
+					focusedId = focus;
+				};
+				row.error = null;
+				activeInput = null;
+				focusedId = null;
+				if (!submit(action)) {
+					commandFailureRestore = null;
+					activeInput = row.input;
+				}
+				return;
+			}
+			if (currentCommandGroup().commands().size() >= MAX_COMMANDS_PER_GROUP) {
+				row.error = tr("loquat.gui.error.commandLimit", MAX_COMMANDS_PER_GROUP);
+				activeInput = row.input;
+				return;
+			}
+			action = new AreaGuiAction.AddCommand(
+					commandsArea,
+					commandsGroup,
+					command);
+		} else {
+			action = new AreaGuiAction.SetCommand(
+					commandsArea,
+					commandsGroup,
+					index,
+					command);
+		}
+		final String focus = "commands:cmd:" + index;
+		commandFailureRestore = message -> {
+			row.error = message;
+			activeInput = row.input;
+			focusedId = focus;
+		};
+		row.error = null;
+		activeInput = null;
+		focusedId = null;
+		if (!submit(action)) {
+			commandFailureRestore = null;
+			activeInput = row.input;
+		}
+	}
+
+	private void discardCommandsInput(@Nullable TextInput input) {
+		if (input == null) {
+			return;
+		}
+		if (input == commandPosX || input == commandPosY || input == commandPosZ) {
+			if (commandsDraft) {
+				setCommandPosFields(commandsDraftPos);
+			} else {
+				AreaCommandGroup group = currentCommandGroup();
+				if (group != null) {
+					setCommandPosFields(group.pos());
+				}
+			}
+			return;
+		}
+		CommandRow row = commandRowOf(input);
+		if (row == null) {
+			return;
+		}
+		if (row.isNew()) {
+			commandRows.remove(row);
+		} else {
+			row.input.setValue(row.saved);
+			row.error = null;
+		}
+	}
+
+	private void requestCommandLeave(Runnable action) {
+		if (leftMode != LeftMode.COMMANDS) {
+			action.run();
+			return;
+		}
+		if (modalMessageKey != null) {
+			return;
+		}
+		if (!hasDirtyCommandsInput()) {
+			action.run();
+			return;
+		}
+		TextInput restoreInput = activeInput;
+		String restoreFocus = focusedId;
+		activeInput = null;
+		focusedId = "commands:modal:cancel";
+		modalMessageKey = "loquat.gui.commands.discard.warning";
+		modalMessageArgs = new Object[0];
+		modalDanger = true;
+		modalConfirmLabelKey = "loquat.gui.commands.discard.confirm";
+		modalConfirmAction = () -> {
+			discardCommandsInput(restoreInput);
+			action.run();
+		};
+		modalCancelAction = () -> {
+			activeInput = restoreInput;
+			focusedId = restoreFocus;
+		};
+	}
+
+	private void requestCloseGui() {
+		if (leftMode == LeftMode.COMMANDS && modalMessageKey != null) {
+			dismissModal(false);
+			return;
+		}
+		if (leftMode == LeftMode.COMMANDS) {
+			requestCommandLeave(this::closeGui);
+		} else {
+			closeGui();
+		}
+	}
+
+	private void showDeleteGroupModal(int groupIndex, int commandCount) {
+		if (modalMessageKey != null) {
+			return;
+		}
+		activeInput = null;
+		focusedId = "commands:modal:cancel";
+		modalMessageKey = "loquat.gui.commands.deleteGroup.warning";
+		modalMessageArgs = new Object[]{groupIndex + 1, commandCount};
+		modalDanger = true;
+		modalConfirmLabelKey = "loquat.gui.button.confirm";
+		modalConfirmAction = () -> submit(new AreaGuiAction.RemoveCommandGroup(
+				commandsArea,
+				groupIndex));
+		modalCancelAction = null;
+	}
+
+	private void dismissModal(boolean confirm) {
+		Runnable onConfirm = modalConfirmAction;
+		Runnable onCancel = modalCancelAction;
+		modalMessageKey = null;
+		modalMessageArgs = new Object[0];
+		modalConfirmAction = null;
+		modalCancelAction = null;
+		modalDanger = true;
+		modalConfirmLabelKey = "loquat.gui.button.confirm";
+		focusedId = null;
+		if (confirm) {
+			if (onConfirm != null) {
+				onConfirm.run();
+			}
+		} else if (onCancel != null) {
+			onCancel.run();
+		}
+	}
+
+	@Nullable
+	private Hot hotAt(double px, double py) {
+		for (int i = hits.size() - 1; i >= 0; i--) {
+			Hot hot = hits.get(i);
+			if (hot.contains(px, py)) {
+				return hot;
+			}
+		}
+		return null;
+	}
+
+	private static boolean isCommandLeaveHot(Hot hot) {
+		String id = hot.id;
+		return id.equals("left:back") || id.equals("left:close") || id.equals("right:close") ||
+				id.equals("right:actions") || id.startsWith("card:") || id.startsWith("unselect:") ||
+				id.startsWith("commands:tab:");
+	}
+
+	private boolean discardActiveRowForHot(Hot hot) {
+		if (!hot.id.startsWith("commands:cmd:del:")) {
+			return false;
+		}
+		int index;
+		try {
+			index = Integer.parseInt(hot.id.substring("commands:cmd:del:".length()));
+		} catch (NumberFormatException e) {
+			return false;
+		}
+		if (index < 0 || index >= commandRows.size()) {
+			return false;
+		}
+		CommandRow row = commandRows.get(index);
+		if (row.input != activeInput) {
+			return false;
+		}
+		activeInput = null;
+		focusedId = null;
+		row.error = null;
+		return true;
+	}
+
+	private void setCommandsFilter(CommandsFilter filter) {
+		if (AreaGuiStore.isBusy() || commandsFilter == filter) {
+			return;
+		}
+		commandsFilter = filter;
+		activeInput = null;
+		focusedId = null;
+		errorBanner = null;
+		resetScroll("left");
+	}
+
+	private void openCommandGroup(int index) {
+		AreaGuiState.AreaEntry entry = commandsEntry();
+		if (entry == null) {
+			return;
+		}
+		List<AreaCommandGroup> groups = entry.commands().groups();
+		if (index < 0 || index >= groups.size()) {
+			return;
+		}
+		commandsGroup = index;
+		loadCommandGroupInputs(groups.get(index));
+		errorBanner = null;
+		resetScroll("left");
+		syncPreview();
+	}
+
+	private void addCommandGroup() {
+		if (AreaGuiStore.isBusy() || commandsArea == null) {
+			return;
+		}
+		AreaGuiState.AreaEntry entry = commandsEntry();
+		if (entry == null) {
+			return;
+		}
+		commandsDraft = true;
+		commandsDraftEnter = commandsFilter != CommandsFilter.LEAVE;
+		commandsDraftPos = entry.center();
+		commandsGroup = -1;
+		commandRows.clear();
+		setCommandPosFields(commandsDraftPos);
+		errorBanner = null;
+		activeInput = null;
+		focusedId = null;
+		resetScroll("left");
+	}
+
+	private void deleteCommandGroup(int index) {
+		if (AreaGuiStore.isBusy()) {
+			return;
+		}
+		AreaGuiState.AreaEntry entry = commandsEntry();
+		if (entry == null) {
+			return;
+		}
+		List<AreaCommandGroup> groups = entry.commands().groups();
+		if (index < 0 || index >= groups.size()) {
+			return;
+		}
+		AreaCommandGroup group = groups.get(index);
+		if (group.commands().isEmpty()) {
+			submit(new AreaGuiAction.RemoveCommandGroup(commandsArea, index));
+		} else {
+			showDeleteGroupModal(index, group.commands().size());
+		}
+	}
+
+	private void addCommandRow() {
+		if (AreaGuiStore.isBusy()) {
+			return;
+		}
+		if (!commandsDraft) {
+			AreaCommandGroup group = currentCommandGroup();
+			if (group == null || group.commands().size() >= MAX_COMMANDS_PER_GROUP) {
+				return;
+			}
+		}
+		if (!commandRows.isEmpty() && commandRows.get(commandRows.size() - 1).isNew()) {
+			return;
+		}
+		CommandRow row = new CommandRow(null);
+		commandRows.add(row);
+		errorBanner = null;
+		activeInput = row.input;
+		focusedId = "commands:cmd:" + (commandRows.size() - 1);
+		ScrollState st = scroll("left");
+		st.target = Float.MAX_VALUE;
+	}
+
+	private void deleteCommandRow(int index) {
+		if (index < 0 || index >= commandRows.size()) {
+			return;
+		}
+		CommandRow row = commandRows.get(index);
+		if (activeInput == row.input) {
+			activeInput = null;
+			focusedId = null;
+		}
+		if (row.isNew()) {
+			commandRows.remove(index);
+			return;
+		}
+		if (AreaGuiStore.isBusy()) {
+			return;
+		}
+		submit(new AreaGuiAction.RemoveCommand(commandsArea, commandsGroup, index));
+	}
+
+	private void setCommandGroupPosFromButton(Vec3 pos) {
+		if (AreaGuiStore.isBusy() || commandsArea == null || (!commandsDraft && currentCommandGroup() == null)) {
+			return;
+		}
+		if (!Double.isFinite(pos.x) || !Double.isFinite(pos.y) || !Double.isFinite(pos.z)) {
+			return;
+		}
+		if (commandsDraft) {
+			commandsDraftPos = pos;
+			setCommandPosFields(pos);
+			activeInput = null;
+			focusedId = null;
+			return;
+		}
+		commandPosError = null;
+		if (submit(new AreaGuiAction.SetCommandGroupPos(
+				commandsArea,
+				commandsGroup,
+				pos))) {
+			activeInput = null;
+			focusedId = null;
+		}
+	}
+
+	private void setCommandGroupPosToPlayer() {
+		LocalPlayer player = minecraft.player;
+		if (player == null) {
+			return;
+		}
+		setCommandGroupPosFromButton(player.position());
+	}
+
+	private void setCommandGroupTrigger(boolean enter) {
+		if (AreaGuiStore.isBusy() || commandsArea == null || (!commandsDraft && currentCommandGroup() == null)) {
+			return;
+		}
+		if (commandsDraft) {
+			commandsDraftEnter = enter;
+			return;
+		}
+		AreaCommandGroup group = currentCommandGroup();
+		if (group.enter() == enter) {
+			return;
+		}
+		if (submit(new AreaGuiAction.SetCommandGroupTrigger(commandsArea, commandsGroup, enter))) {
+			activeInput = null;
+			focusedId = null;
+		}
+	}
+
+	private void beginDrag(DragKind kind, int index) {
+		if (AreaGuiStore.isBusy()) {
+			return;
+		}
+		if (kind == DragKind.COMMAND) {
+			if (commandsGroup < 0) {
+				return;
+			}
+			for (CommandRow row : commandRows) {
+				if (row.isNew()) {
+					return;
+				}
+			}
+			AreaCommandGroup group = currentCommandGroup();
+			if (group == null || index < 0 || index >= group.commands().size()) {
+				return;
+			}
+		} else {
+			AreaGuiState.AreaEntry entry = commandsEntry();
+			if (entry == null) {
+				return;
+			}
+			List<AreaCommandGroup> groups = entry.commands().groups();
+			if (index < 0 || index >= groups.size()) {
+				return;
+			}
+		}
+		dragKind = kind;
+		dragFrom = index;
+		dragTo = index;
+		dragOver = -1;
+		dragAfter = false;
+		activeInput = null;
+		focusedId = null;
+	}
+
+	private void updateDragTarget(double mouseY) {
+		if (dragKind == DragKind.NONE) {
+			return;
+		}
+		boolean wantCommand = dragKind == DragKind.COMMAND;
+		int total;
+		if (wantCommand) {
+			AreaCommandGroup group = currentCommandGroup();
+			if (group == null) {
+				return;
+			}
+			total = group.commands().size();
+		} else {
+			AreaGuiState.AreaEntry entry = commandsEntry();
+			if (entry == null) {
+				return;
+			}
+			total = entry.commands().groups().size();
+		}
+		List<DragRow> visible = new ArrayList<>();
+		for (DragRow row : dragRows) {
+			if (row.command() == wantCommand) {
+				visible.add(row);
+			}
+		}
+		if (visible.isEmpty()) {
+			return;
+		}
+		int currentIndex = -1;
+		for (int i = 0; i < visible.size(); i++) {
+			if (visible.get(i).index() == dragFrom) {
+				currentIndex = i;
+				break;
+			}
+		}
+		int slot = 0;
+		for (DragRow row : visible) {
+			if (mouseY > row.y() + row.h() / 2F) {
+				slot++;
+			}
+		}
+		if (slot == currentIndex || slot == currentIndex + 1) {
+			dragTo = dragFrom;
+			dragOver = -1;
+			dragAfter = false;
+			return;
+		}
+		if (slot >= visible.size()) {
+			dragOver = visible.get(visible.size() - 1).index();
+			dragAfter = true;
+			dragTo = total - 1;
+		} else {
+			int anchor = visible.get(slot).index();
+			dragOver = anchor;
+			dragAfter = false;
+			dragTo = dragFrom < anchor ? anchor - 1 : anchor;
+		}
+		dragTo = Math.max(0, Math.min(total - 1, dragTo));
+	}
+
+	private void finishDrag() {
+		DragKind kind = dragKind;
+		int from = dragFrom;
+		int to = dragTo;
+		dragKind = DragKind.NONE;
+		dragFrom = -1;
+		dragTo = -1;
+		dragOver = -1;
+		dragAfter = false;
+		if (kind == DragKind.NONE || from < 0 || to < 0 || from == to || AreaGuiStore.isBusy()) {
+			return;
+		}
+		if (kind == DragKind.GROUP) {
+			submit(new AreaGuiAction.MoveCommandGroup(commandsArea, from, to));
+		} else {
+			submit(new AreaGuiAction.MoveCommand(commandsArea, commandsGroup, from, to));
+		}
+	}
+
+	private float renderCommandsBody(float cx, float cw, float y) {
+		AreaGuiState.AreaEntry entry = commandsEntry();
+		if (entry == null) {
+			return y;
+		}
+		if (modalMessageKey != null) {
+			return renderCommandsModal(cx, cw, y);
+		}
+		if (!commandsDraft && commandsGroup >= 0 && currentCommandGroup() == null) {
+			commandsGroup = -1;
+			commandRows.clear();
+			commandPosError = null;
+			activeInput = null;
+		}
+		if (!commandsDraft && commandsGroup < 0) {
+			return renderCommandGroupsPage(entry, cx, cw, y);
+		}
+		return renderCommandGroupPage(entry, cx, cw, y);
+	}
+
+	private float renderCommandsModal(float cx, float cw, float y) {
+		boolean danger = modalDanger;
+		int accent = danger ? AreaGuiTheme.DANGER : AreaGuiTheme.ACCENT;
+		icon(UiIcon.WARNING, cx, y + 1F, accent);
+		textTrunc(tr("loquat.gui.header.confirm"), cx + 18F, y, cw - 18F, AreaGuiTheme.TEXT);
+		y += 16F;
+		y = drawCallout(tr(modalMessageKey, modalMessageArgs), cx, y, cw, danger) + 10F;
+		float gap = 8F;
+		float bw = (cw - gap) / 2F;
+		drawButton(
+				"commands:modal:cancel",
+				cx,
+				y,
+				bw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr("loquat.gui.button.cancel"),
+				null,
+				null,
+				STYLE_SECONDARY,
+				true,
+				false,
+				null,
+				() -> dismissModal(false));
+		drawButton(
+				"commands:modal:confirm",
+				cx + bw + gap,
+				y,
+				bw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr(modalConfirmLabelKey),
+				null,
+				null,
+				danger ? STYLE_DANGER : STYLE_PRIMARY,
+				true,
+				false,
+				null,
+				() -> dismissModal(true));
+		return y + AreaGuiTheme.CONTROL_HEIGHT;
+	}
+
+	private float renderCommandGroupsPage(AreaGuiState.AreaEntry entry, float cx, float cw, float y) {
+		boolean busy = AreaGuiStore.showsBusy();
+		List<AreaCommandGroup> groups = entry.commands().groups();
+		CommandsFilter[] filters = CommandsFilter.values();
+		float gap = 4F;
+		float tabW = (cw - gap * (filters.length - 1)) / filters.length;
+		for (int i = 0; i < filters.length; i++) {
+			CommandsFilter filter = filters[i];
+			drawButton(
+					"commands:tab:" + filter.name().toLowerCase(Locale.ROOT),
+					cx + i * (tabW + gap),
+					y,
+					tabW,
+					AreaGuiTheme.CONTROL_HEIGHT,
+					tr(filter.key),
+					null,
+					null,
+					commandsFilter == filter ? STYLE_PRIMARY : STYLE_SECONDARY,
+					!busy,
+					false,
+					null,
+					busy ? null : () -> setCommandsFilter(filter));
+		}
+		y += AreaGuiTheme.CONTROL_HEIGHT + 8F;
+		String caption = tr(switch (commandsFilter) {
+			case ALL -> "loquat.gui.commands.allHint";
+			case ENTER -> "loquat.gui.commands.enterHint";
+			case LEAVE -> "loquat.gui.commands.leaveHint";
+		});
+		y = drawWrapped(caption, cx, y, cw, AreaGuiTheme.TEXT_MUTED) + 8F;
+		List<Integer> visible = new ArrayList<>();
+		for (int i = 0; i < groups.size(); i++) {
+			if (commandsFilter.matches(groups.get(i).enter())) {
+				visible.add(i);
+			}
+		}
+		sectionLabel(tr("loquat.gui.commands.groups", visible.size(), groups.size()), cx + 2F, y);
+		y += 14F;
+		if (visible.isEmpty()) {
+			text(
+					tr(groups.isEmpty() ? "loquat.gui.commands.emptyGroups" :
+							"loquat.gui.commands.emptyFiltered"),
+					cx + 2F,
+					y,
+					AreaGuiTheme.TEXT_MUTED);
+			y += 18F;
+		} else {
+			for (int index : visible) {
+				y = drawCommandGroupCard(index, groups.get(index), cx, cw, y, busy);
+				y += 6F;
+			}
+		}
+		boolean defaultEnter = commandsFilter != CommandsFilter.LEAVE;
+		int triggerCount = entry.commands().count(defaultEnter);
+		boolean canAdd = !busy && triggerCount < MAX_GROUPS_PER_TRIGGER;
+		List<Component> tip = null;
+		if (busy) {
+			tip = List.of(tc("loquat.gui.reason.pending"));
+		} else if (!canAdd) {
+			tip = List.of(tc("loquat.gui.error.groupLimit", MAX_GROUPS_PER_TRIGGER));
+		}
+		drawButton(
+				"commands:addGroup",
+				cx,
+				y + 2F,
+				cw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr("loquat.gui.commands.addGroup"),
+				UiIcon.PLUS,
+				triggerCount + "/" + MAX_GROUPS_PER_TRIGGER,
+				STYLE_PRIMARY,
+				canAdd,
+				false,
+				tip,
+				busy ? null : this::addCommandGroup);
+		return y + AreaGuiTheme.CONTROL_HEIGHT + 6F;
+	}
+
+	private float drawCommandGroupCard(
+			int index,
+			AreaCommandGroup group,
+			float cx,
+			float cw,
+			float y,
+			boolean busy) {
+		float h = 44F;
+		float btn = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
+		String id = "commands:group:" + index;
+		float hov = hover(id, cx, y, cw, h, !busy);
+		int bg = busy ? AreaGuiTheme.CARD_DISABLED :
+				GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hov);
+		box(cx, y, cw, h, AreaGuiTheme.CARD_RADIUS, bg);
+		if (dragKind == DragKind.GROUP && dragOver == index) {
+			float lineY = dragAfter ? y + h + 1F : y - 3F;
+			box(cx, lineY, cw, 2F, 1F, AreaGuiTheme.ACCENT);
+		}
+		icon(
+				UiIcon.GRIP,
+				cx + 4F,
+				y + (h - 12F) / 2F,
+				busy ? AreaGuiTheme.TEXT_DISABLED : AreaGuiTheme.TEXT_MUTED);
+		String triggerLabel = tr(group.enter() ? "loquat.gui.commands.tab.enter" :
+				"loquat.gui.commands.tab.leave");
+		int triggerColor = group.enter() ? AreaGuiTheme.ACCENT : AreaGuiTheme.INFO;
+		float triggerW = font.width(triggerLabel) + 10F;
+		float triggerX = cx + cw - 6F - btn - 6F - triggerW;
+		box(
+				triggerX,
+				y + 6F,
+				triggerW,
+				13F,
+				6F,
+				GuiDraw.withAlpha(triggerColor, 0.18F));
+		textCentered(triggerLabel, triggerX + triggerW / 2F, y + 8.5F, triggerColor);
+		textTrunc(
+				tr("loquat.gui.commands.group", index + 1),
+				cx + 20F,
+				y + 8F,
+				Math.max(0F, triggerX - 4F - (cx + 20F)),
+				busy ? AreaGuiTheme.TEXT_DISABLED : AreaGuiTheme.TEXT);
+		String summary = tr(
+				"loquat.gui.commands.groupSummary",
+				group.commands().size(),
+				formatCoord(group.pos().x),
+				formatCoord(group.pos().y),
+				formatCoord(group.pos().z));
+		textTrunc(
+				summary,
+				cx + 20F,
+				y + 23F,
+				cw - 20F - btn - 8F,
+				busy ? AreaGuiTheme.TEXT_DISABLED : AreaGuiTheme.TEXT_SECONDARY);
+		addHot(
+				id,
+				cx,
+				y,
+				cw,
+				h,
+				!busy,
+				true,
+				null,
+				null,
+				busy ? null : () -> openCommandGroup(index));
+		addHot(
+				"commands:group:drag:" + index,
+				cx,
+				y,
+				16F,
+				h,
+				!busy,
+				false,
+				null,
+				List.of(tc("loquat.gui.commands.drag")),
+				busy ? null : () -> beginDrag(DragKind.GROUP, index));
+		drawIconButton(
+				"commands:delGroup:" + index,
+				cx + cw - 6F - btn,
+				y + (h - btn) / 2F,
+				UiIcon.TRASH,
+				List.of(tc("loquat.gui.commands.deleteGroup")),
+				!busy,
+				false,
+				false,
+				busy ? null : () -> deleteCommandGroup(index));
+		dragRows.add(new DragRow(false, index, y, h));
+		return y + h;
+	}
+
+	private float renderCommandGroupPage(AreaGuiState.AreaEntry entry, float cx, float cw, float y) {
+		AreaCommandGroup group = commandsDraft ? null : currentCommandGroup();
+		if (!commandsDraft && group == null) {
+			return y;
+		}
+		boolean busy = AreaGuiStore.showsBusy();
+		boolean isEnter = commandsDraft ? commandsDraftEnter : group.enter();
+		int savedCount = commandsDraft ? 0 : group.commands().size();
+		float gap = 6F;
+		float bw = (cw - gap) / 2F;
+		sectionLabel(tr("loquat.gui.commands.trigger"), cx + 2F, y);
+		y += 14F;
+		drawButton(
+				"commands:trigger:enter",
+				cx,
+				y,
+				bw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr("loquat.gui.commands.tab.enter"),
+				null,
+				null,
+				isEnter ? STYLE_PRIMARY : STYLE_SECONDARY,
+				!busy,
+				false,
+				null,
+				busy ? null : () -> setCommandGroupTrigger(true));
+		drawButton(
+				"commands:trigger:leave",
+				cx + bw + gap,
+				y,
+				bw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr("loquat.gui.commands.tab.leave"),
+				null,
+				null,
+				isEnter ? STYLE_SECONDARY : STYLE_PRIMARY,
+				!busy,
+				false,
+				null,
+				busy ? null : () -> setCommandGroupTrigger(false));
+		y += AreaGuiTheme.CONTROL_HEIGHT + 12F;
+
+		sectionLabel(tr("loquat.gui.commands.position"), cx + 2F, y);
+		y += 14F;
+		float fieldW = (cw - gap * 2F) / 3F;
+		text("X", cx + 2F, y, AreaGuiTheme.TEXT_MUTED);
+		text("Y", cx + fieldW + gap + 2F, y, AreaGuiTheme.TEXT_MUTED);
+		text("Z", cx + (fieldW + gap) * 2F + 2F, y, AreaGuiTheme.TEXT_MUTED);
+		y += 11F;
+		drawCommandInput(
+				"commands:pos:x",
+				cx,
+				y,
+				fieldW,
+				commandPosX,
+				"X",
+				!busy,
+				() -> commitCommandPosition(commandPosX));
+		drawCommandInput(
+				"commands:pos:y",
+				cx + fieldW + gap,
+				y,
+				fieldW,
+				commandPosY,
+				"Y",
+				!busy,
+				() -> commitCommandPosition(commandPosY));
+		drawCommandInput(
+				"commands:pos:z",
+				cx + (fieldW + gap) * 2F,
+				y,
+				fieldW,
+				commandPosZ,
+				"Z",
+				!busy,
+				() -> commitCommandPosition(commandPosZ));
+		y += AreaGuiTheme.CONTROL_HEIGHT + 3F;
+		if (commandPosError != null) {
+			textTrunc(commandPosError, cx + 2F, y, cw - 4F, AreaGuiTheme.DANGER);
+			y += 12F;
+		} else {
+			y += 3F;
+		}
+		drawButton(
+				"commands:pos:center",
+				cx,
+				y,
+				bw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr("loquat.gui.commands.pos.center"),
+				null,
+				null,
+				STYLE_SECONDARY,
+				!busy,
+				false,
+				null,
+				busy ? null : () -> setCommandGroupPosFromButton(entry.center()));
+		drawButton(
+				"commands:pos:me",
+				cx + bw + gap,
+				y,
+				bw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr("loquat.gui.commands.pos.me"),
+				null,
+				null,
+				STYLE_SECONDARY,
+				!busy,
+				false,
+				null,
+				busy ? null : this::setCommandGroupPosToPlayer);
+		y += AreaGuiTheme.CONTROL_HEIGHT + 12F;
+
+		sectionLabel(tr("loquat.gui.commands.commands", savedCount, MAX_COMMANDS_PER_GROUP), cx + 2F, y);
+		y += 14F;
+		if (commandRows.isEmpty()) {
+			text(tr("loquat.gui.commands.emptyCommands"), cx + 2F, y, AreaGuiTheme.TEXT_MUTED);
+			y += 18F;
+		} else {
+			for (int i = 0; i < commandRows.size(); i++) {
+				y = drawCommandRow(i, commandRows.get(i), cx, cw, y, busy);
+				y += 5F;
+			}
+		}
+		boolean canAdd = !busy && savedCount < MAX_COMMANDS_PER_GROUP;
+		List<Component> tip = null;
+		if (busy) {
+			tip = List.of(tc("loquat.gui.reason.pending"));
+		} else if (!canAdd) {
+			tip = List.of(tc("loquat.gui.error.commandLimit", MAX_COMMANDS_PER_GROUP));
+		}
+		drawButton(
+				"commands:addCommand",
+				cx,
+				y + 2F,
+				cw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr("loquat.gui.commands.addCommand"),
+				UiIcon.PLUS,
+				savedCount + "/" + MAX_COMMANDS_PER_GROUP,
+				STYLE_PRIMARY,
+				canAdd,
+				false,
+				tip,
+				busy ? null : this::addCommandRow);
+		return y + AreaGuiTheme.CONTROL_HEIGHT + 6F;
+	}
+
+	private float drawCommandRow(int index, CommandRow row, float cx, float cw, float y, boolean busy) {
+		float h = AreaGuiTheme.CONTROL_HEIGHT;
+		float handleW = 16F;
+		float btn = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
+		float inputX = cx + handleW + 2F;
+		float delX = cx + cw - btn;
+		float inputW = Math.max(40F, delX - 4F - inputX);
+		boolean hasNewRow = false;
+		for (CommandRow other : commandRows) {
+			if (other.isNew()) {
+				hasNewRow = true;
+				break;
+			}
+		}
+		boolean dragEnabled = !busy && !hasNewRow;
+		addHot(
+				"commands:cmd:drag:" + index,
+				cx,
+				y,
+				handleW,
+				h,
+				dragEnabled,
+				false,
+				null,
+				List.of(tc("loquat.gui.commands.drag")),
+				dragEnabled ? () -> beginDrag(DragKind.COMMAND, index) : null);
+		icon(
+				UiIcon.GRIP,
+				cx + 2F,
+				y + (h - 12F) / 2F,
+				dragEnabled ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_DISABLED);
+		dragRows.add(new DragRow(true, index, y, h));
+		drawCommandInput(
+				"commands:cmd:" + index,
+				inputX,
+				y,
+				inputW,
+				row.input,
+				tr("loquat.gui.commands.commandPlaceholder"),
+				!busy,
+				() -> commitCommandRow(row));
+		drawIconButton(
+				"commands:cmd:del:" + index,
+				delX,
+				y + (h - btn) / 2F,
+				UiIcon.TRASH,
+				List.of(tc("loquat.gui.commands.deleteCommand")),
+				!busy,
+				false,
+				false,
+				busy ? null : () -> deleteCommandRow(index));
+		float total = h;
+		if (row.error != null) {
+			textTrunc(row.error, inputX, y + h + 1F, inputW, AreaGuiTheme.DANGER);
+			total += 11F;
+		}
+		if (dragKind == DragKind.COMMAND && dragOver == index) {
+			float lineY = dragAfter ? y + h + 1F : y - 3F;
+			box(inputX, lineY, inputW, 2F, 1F, AreaGuiTheme.ACCENT);
+		}
+		return y + total;
+	}
+
+	private void drawCommandInput(
+			String id,
+			float x,
+			float y,
+			float w,
+			TextInput input,
+			String placeholder,
+			boolean enabled,
+			@Nullable Runnable onEnter) {
+		float h = AreaGuiTheme.CONTROL_HEIGHT;
+		boolean focused = enabled && activeInput == input;
+		String error = !enabled ? null : inputError(input);
+		float hov = hover(id, x, y, w, h, enabled);
+		int bg;
+		if (!enabled) {
+			bg = AreaGuiTheme.CONTROL_DISABLED;
+		} else if (error != null) {
+			bg = GuiDraw.mix(AreaGuiTheme.PANEL_INSET, AreaGuiTheme.DANGER, focused ? 0.22F : 0.14F);
+		} else if (focused) {
+			bg = GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.ACCENT, 0.06F);
+		} else {
+			bg = GuiDraw.mix(AreaGuiTheme.PANEL_INSET, AreaGuiTheme.CONTROL, hov * 0.8F);
+		}
+		box(x, y, w, h, AreaGuiTheme.CONTROL_RADIUS, bg);
+		float textX = x + 8F;
+		float textY = y + Math.round((h - 9F) / 2F);
+		float maxW = Math.max(8F, w - 16F);
+		int color = !enabled ? AreaGuiTheme.TEXT_DISABLED : (focused ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_SECONDARY);
+		String value = input.value();
+		if (value.isEmpty()) {
+			if (focused) {
+				drawCaret(textX, textY);
+			} else {
+				textTrunc(placeholder, textX, textY, maxW, AreaGuiTheme.TEXT_MUTED);
+			}
+		} else {
+			drawInputValue(input, textX, textY, maxW, color, focused);
+		}
+		if (isFocused(id) && enabled) {
+			focusRing(x - 1F, y - 1F, w + 2F, h + 2F);
+		}
+		addHot(id, x, y, w, h, enabled, true, input, null, null);
+		if (focused) {
+			enterAction = onEnter;
+		}
+	}
+
+	@Nullable
+	private String inputError(TextInput input) {
+		if (input == commandPosX || input == commandPosY || input == commandPosZ) {
+			return commandPosError;
+		}
+		CommandRow row = commandRowOf(input);
+		return row == null ? null : row.error;
+	}
 
 	private float renderFormBody(float cx, float cw, float y) {
 		if (formKind == null) {

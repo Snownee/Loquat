@@ -17,11 +17,15 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import snownee.loquat.Loquat;
 import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.AABBArea;
 import snownee.loquat.core.area.Area;
+import snownee.loquat.core.area.AreaCommandConfig;
+import snownee.loquat.core.area.AreaCommandGroup;
+import snownee.loquat.core.command.AreaCommandRunner;
 import snownee.loquat.core.select.SelectionManager;
 import snownee.loquat.gui.AreaGuiAction;
 import snownee.loquat.gui.AreaGuiResult;
@@ -101,7 +105,8 @@ public final class AreaActions {
 				zones,
 				globalRestrictions,
 				playerRestrictionsCopy,
-				area.getAttachedData() != null);
+				area.getAttachedData() != null,
+				area.getCommandConfig());
 	}
 
 	private static int restrictionMask(RestrictInstance instance, Area area) {
@@ -145,6 +150,53 @@ public final class AreaActions {
 					restrictions.flags());
 			case AreaGuiAction.SetOutlineMode ignored -> throw new IllegalStateException("Handled above");
 			case AreaGuiAction.Spawn ignored -> throw new IllegalStateException("Handled above");
+			case AreaGuiAction.AddCommandGroup a -> addCommandGroup(
+					player,
+					manager,
+					areas.get(0),
+					a.enter(),
+					a.pos(),
+					a.command());
+			case AreaGuiAction.RemoveCommandGroup a -> removeCommandGroup(manager, areas.get(0), a.group());
+			case AreaGuiAction.MoveCommandGroup a -> moveCommandGroup(
+					manager,
+					areas.get(0),
+					a.from(),
+					a.to());
+			case AreaGuiAction.SetCommandGroupPos a -> setCommandGroupPos(
+					manager,
+					areas.get(0),
+					a.group(),
+					a.pos());
+			case AreaGuiAction.SetCommandGroupTrigger a -> setCommandGroupTrigger(
+					manager,
+					areas.get(0),
+					a.group(),
+					a.enter());
+			case AreaGuiAction.AddCommand a -> addCommand(
+					player,
+					manager,
+					areas.get(0),
+					a.group(),
+					a.command());
+			case AreaGuiAction.SetCommand a -> setCommand(
+					player,
+					manager,
+					areas.get(0),
+					a.group(),
+					a.commandIndex(),
+					a.command());
+			case AreaGuiAction.RemoveCommand a -> removeCommand(
+					manager,
+					areas.get(0),
+					a.group(),
+					a.commandIndex());
+			case AreaGuiAction.MoveCommand a -> moveCommand(
+					manager,
+					areas.get(0),
+					a.group(),
+					a.from(),
+					a.to());
 		};
 	}
 
@@ -160,6 +212,15 @@ public final class AreaActions {
 			case AreaGuiAction.ClearEvents a -> a.targets();
 			case AreaGuiAction.ClearRestrictions a -> a.targets();
 			case AreaGuiAction.SetRestrictions a -> a.targets();
+			case AreaGuiAction.AddCommandGroup a -> List.of(a.target());
+			case AreaGuiAction.RemoveCommandGroup a -> List.of(a.target());
+			case AreaGuiAction.MoveCommandGroup a -> List.of(a.target());
+			case AreaGuiAction.SetCommandGroupPos a -> List.of(a.target());
+			case AreaGuiAction.SetCommandGroupTrigger a -> List.of(a.target());
+			case AreaGuiAction.AddCommand a -> List.of(a.target());
+			case AreaGuiAction.SetCommand a -> List.of(a.target());
+			case AreaGuiAction.RemoveCommand a -> List.of(a.target());
+			case AreaGuiAction.MoveCommand a -> List.of(a.target());
 			case AreaGuiAction.SetOutlineMode ignored -> throw new IllegalArgumentException("Action has no targets");
 			case AreaGuiAction.Spawn ignored -> throw new IllegalArgumentException("Action has no target list");
 		};
@@ -400,5 +461,230 @@ public final class AreaActions {
 		}
 		Spawner.spawn(spawnerId, difficultyId, level, area);
 		return AreaGuiResult.success(1, "loquat.command.spawn.success", spawnerId.toString());
+	}
+
+	private static AreaGuiResult commandSaved() {
+		return AreaGuiResult.success(1, "loquat.gui.commands.saved");
+	}
+
+	private static AreaGuiResult staleCommands() {
+		return AreaGuiResult.failure("loquat.gui.error.staleCommands");
+	}
+
+	private static boolean validGroupIndex(List<AreaCommandGroup> groups, int index) {
+		return index >= 0 && index < groups.size();
+	}
+
+	private static boolean validCommandIndex(AreaCommandGroup group, int index) {
+		return index >= 0 && index < group.commands().size();
+	}
+
+	private static AreaGuiResult addCommandGroup(
+			ServerPlayer player,
+			AreaManager manager,
+			Area area,
+			boolean enter,
+			Vec3 pos,
+			String rawCommand) {
+		if (!Double.isFinite(pos.x) || !Double.isFinite(pos.y) || !Double.isFinite(pos.z)) {
+			return AreaGuiResult.failure("loquat.gui.error.invalidPosition");
+		}
+		List<AreaCommandGroup> groups = area.getCommandGroups();
+		long count = groups.stream().filter(group -> group.enter() == enter).count();
+		if (count >= AreaCommandConfig.MAX_GROUPS_PER_TRIGGER) {
+			return AreaGuiResult.failure("loquat.gui.error.groupLimit", AreaCommandConfig.MAX_GROUPS_PER_TRIGGER);
+		}
+		String command = AreaCommandRunner.normalize(rawCommand);
+		AreaGuiResult error = validateCommand(player.level(), player, pos, command);
+		if (error != null) {
+			return error;
+		}
+		groups.add(new AreaCommandGroup(pos, List.of(command), enter));
+		manager.setChanged(List.of(area));
+		return commandSaved();
+	}
+
+	private static AreaGuiResult removeCommandGroup(AreaManager manager, Area area, int groupIndex) {
+		List<AreaCommandGroup> groups = area.getCommandGroups();
+		if (!validGroupIndex(groups, groupIndex)) {
+			return staleCommands();
+		}
+		groups.remove(groupIndex);
+		manager.setChanged(List.of(area));
+		return commandSaved();
+	}
+
+	private static AreaGuiResult moveCommandGroup(
+			AreaManager manager,
+			Area area,
+			int from,
+			int to) {
+		List<AreaCommandGroup> groups = area.getCommandGroups();
+		if (!validGroupIndex(groups, from) || !validGroupIndex(groups, to)) {
+			return staleCommands();
+		}
+		if (from != to) {
+			groups.add(to, groups.remove(from));
+			manager.setChanged(List.of(area));
+		}
+		return commandSaved();
+	}
+
+	private static AreaGuiResult setCommandGroupPos(
+			AreaManager manager,
+			Area area,
+			int groupIndex,
+			Vec3 pos) {
+		if (!Double.isFinite(pos.x) || !Double.isFinite(pos.y) || !Double.isFinite(pos.z)) {
+			return AreaGuiResult.failure("loquat.gui.error.invalidPosition");
+		}
+		List<AreaCommandGroup> groups = area.getCommandGroups();
+		if (!validGroupIndex(groups, groupIndex)) {
+			return staleCommands();
+		}
+		AreaCommandGroup group = groups.get(groupIndex);
+		if (!group.pos().equals(pos)) {
+			groups.set(groupIndex, group.withPos(pos));
+			manager.setChanged(List.of(area));
+		}
+		return commandSaved();
+	}
+
+	private static AreaGuiResult setCommandGroupTrigger(
+			AreaManager manager,
+			Area area,
+			int groupIndex,
+			boolean enter) {
+		List<AreaCommandGroup> groups = area.getCommandGroups();
+		if (!validGroupIndex(groups, groupIndex)) {
+			return staleCommands();
+		}
+		AreaCommandGroup group = groups.get(groupIndex);
+		if (group.enter() == enter) {
+			return commandSaved();
+		}
+		long count = groups.stream().filter(other -> other.enter() == enter).count();
+		if (count >= AreaCommandConfig.MAX_GROUPS_PER_TRIGGER) {
+			return AreaGuiResult.failure("loquat.gui.error.groupLimit", AreaCommandConfig.MAX_GROUPS_PER_TRIGGER);
+		}
+		groups.set(groupIndex, group.withEnter(enter));
+		manager.setChanged(List.of(area));
+		return commandSaved();
+	}
+
+	@Nullable
+	private static AreaGuiResult validateCommand(
+			ServerLevel level,
+			ServerPlayer player,
+			Vec3 pos,
+			String command) {
+		if (command.isEmpty()) {
+			return AreaGuiResult.failure("loquat.gui.error.commandEmpty");
+		}
+		if (command.length() > AreaCommandConfig.MAX_COMMAND_LENGTH) {
+			return AreaGuiResult.failure("loquat.gui.error.commandTooLong", AreaCommandConfig.MAX_COMMAND_LENGTH);
+		}
+		if (!AreaCommandRunner.isValidCommand(level, player, pos, command)) {
+			return AreaGuiResult.failure("loquat.gui.error.commandInvalid");
+		}
+		return null;
+	}
+
+	private static AreaGuiResult addCommand(
+			ServerPlayer player,
+			AreaManager manager,
+			Area area,
+			int groupIndex,
+			String rawCommand) {
+		List<AreaCommandGroup> groups = area.getCommandGroups();
+		if (!validGroupIndex(groups, groupIndex)) {
+			return staleCommands();
+		}
+		AreaCommandGroup group = groups.get(groupIndex);
+		if (group.commands().size() >= AreaCommandConfig.MAX_COMMANDS) {
+			return AreaGuiResult.failure("loquat.gui.error.commandLimit", AreaCommandConfig.MAX_COMMANDS);
+		}
+		String command = AreaCommandRunner.normalize(rawCommand);
+		AreaGuiResult error = validateCommand(player.level(), player, group.pos(), command);
+		if (error != null) {
+			return error;
+		}
+		List<String> commands = new ArrayList<>(group.commands());
+		commands.add(command);
+		groups.set(groupIndex, group.withCommands(commands));
+		manager.setChanged(List.of(area));
+		return commandSaved();
+	}
+
+	private static AreaGuiResult setCommand(
+			ServerPlayer player,
+			AreaManager manager,
+			Area area,
+			int groupIndex,
+			int commandIndex,
+			String rawCommand) {
+		List<AreaCommandGroup> groups = area.getCommandGroups();
+		if (!validGroupIndex(groups, groupIndex)) {
+			return staleCommands();
+		}
+		AreaCommandGroup group = groups.get(groupIndex);
+		if (!validCommandIndex(group, commandIndex)) {
+			return staleCommands();
+		}
+		String command = AreaCommandRunner.normalize(rawCommand);
+		AreaGuiResult error = validateCommand(player.level(), player, group.pos(), command);
+		if (error != null) {
+			return error;
+		}
+		if (!group.commands().get(commandIndex).equals(command)) {
+			List<String> commands = new ArrayList<>(group.commands());
+			commands.set(commandIndex, command);
+			groups.set(groupIndex, group.withCommands(commands));
+			manager.setChanged(List.of(area));
+		}
+		return commandSaved();
+	}
+
+	private static AreaGuiResult removeCommand(
+			AreaManager manager,
+			Area area,
+			int groupIndex,
+			int commandIndex) {
+		List<AreaCommandGroup> groups = area.getCommandGroups();
+		if (!validGroupIndex(groups, groupIndex)) {
+			return staleCommands();
+		}
+		AreaCommandGroup group = groups.get(groupIndex);
+		if (!validCommandIndex(group, commandIndex)) {
+			return staleCommands();
+		}
+		List<String> commands = new ArrayList<>(group.commands());
+		commands.remove(commandIndex);
+		groups.set(groupIndex, group.withCommands(commands));
+		manager.setChanged(List.of(area));
+		return commandSaved();
+	}
+
+	private static AreaGuiResult moveCommand(
+			AreaManager manager,
+			Area area,
+			int groupIndex,
+			int from,
+			int to) {
+		List<AreaCommandGroup> groups = area.getCommandGroups();
+		if (!validGroupIndex(groups, groupIndex)) {
+			return staleCommands();
+		}
+		AreaCommandGroup group = groups.get(groupIndex);
+		if (!validCommandIndex(group, from) || !validCommandIndex(group, to)) {
+			return staleCommands();
+		}
+		if (from != to) {
+			List<String> commands = new ArrayList<>(group.commands());
+			commands.add(to, commands.remove(from));
+			groups.set(groupIndex, group.withCommands(commands));
+			manager.setChanged(List.of(area));
+		}
+		return commandSaved();
 	}
 }

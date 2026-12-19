@@ -11,6 +11,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import snownee.loquat.core.area.AreaCommandConfig;
 
 /**
  * Snapshot sent to the area workbench. It contains everything the panels need for display and
@@ -89,7 +90,8 @@ public record AreaGuiState(
 			Set<String> zones,
 			int globalRestrictions,
 			Map<String, Integer> playerRestrictions,
-			boolean hasAttachedData
+			boolean hasAttachedData,
+			AreaCommandConfig commands
 	) {
 		public static final StreamCodec<RegistryFriendlyByteBuf, AreaEntry> STREAM_CODEC = new StreamCodec<>() {
 			@Override
@@ -108,6 +110,7 @@ public record AreaGuiState(
 				int globalRestrictions = ByteBufCodecs.VAR_INT.decode(buf);
 				Map<String, Integer> playerRestrictions = AreaGuiCodecs.decodePlayerRestrictions(buf);
 				boolean hasAttachedData = ByteBufCodecs.BOOL.decode(buf);
+				AreaCommandConfig commands = AreaCommandConfig.STREAM_CODEC.decode(buf);
 				return new AreaEntry(
 						uuid,
 						outlineColor,
@@ -116,7 +119,8 @@ public record AreaGuiState(
 						zones,
 						globalRestrictions,
 						playerRestrictions,
-						hasAttachedData);
+						hasAttachedData,
+						commands);
 			}
 
 			@Override
@@ -129,6 +133,7 @@ public record AreaGuiState(
 				ByteBufCodecs.VAR_INT.encode(buf, entry.globalRestrictions());
 				AreaGuiCodecs.encodePlayerRestrictions(buf, entry.playerRestrictions());
 				ByteBufCodecs.BOOL.encode(buf, entry.hasAttachedData());
+				AreaCommandConfig.STREAM_CODEC.encode(buf, entry.commands());
 			}
 		};
 

@@ -1,5 +1,6 @@
 package snownee.loquat.core.area;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -85,6 +86,7 @@ public abstract class Area {
 			});
 		}
 	};
+	private static final StreamCodec<ByteBuf, AreaCommandConfig> COMMANDS_STREAM_CODEC = AreaCommandConfig.STREAM_CODEC;
 	public static final StreamCodec<RegistryFriendlyByteBuf, Area> STREAM_CODEC = new StreamCodec<>() {
 		@Override
 		public Area decode(RegistryFriendlyByteBuf buf) {
@@ -95,6 +97,8 @@ public abstract class Area {
 			area.getTags().addAll(TAGS_STREAM_CODEC.decode(buf));
 			area.getZones().putAll(ZONES_STREAM_CODEC.decode(buf));
 			DATA_STREAM_CODEC.decode(buf).ifPresent(area::setAttachedData);
+			AreaCommandConfig commands = COMMANDS_STREAM_CODEC.decode(buf);
+			area.getCommandGroups().addAll(commands.groups());
 			return area;
 		}
 
@@ -107,6 +111,7 @@ public abstract class Area {
 			TAGS_STREAM_CODEC.encode(buf, List.copyOf(area.getTags()));
 			ZONES_STREAM_CODEC.encode(buf, area.getZones());
 			DATA_STREAM_CODEC.encode(buf, Optional.ofNullable(area.getAttachedData()).filter($ -> !$.isEmpty()));
+			COMMANDS_STREAM_CODEC.encode(buf, new AreaCommandConfig(area.getCommandGroups()));
 		}
 	};
 
@@ -125,6 +130,8 @@ public abstract class Area {
 	@Setter
 	@Nullable
 	private Integer outlineColor;
+	@Getter
+	private final List<AreaCommandGroup> commandGroups = new ArrayList<>(2);
 
 	public UUID getUuid() {
 		return Objects.requireNonNull(uuid, "Area UUID cannot be null");
@@ -151,6 +158,9 @@ public abstract class Area {
 		metadata.tags().ifPresent(tags -> area.getTags().addAll(tags));
 		metadata.zones().ifPresent(zones -> area.getZones().putAll(zones));
 		metadata.data().ifPresent(area::setAttachedData);
+		metadata.commands().ifPresent(commands -> {
+			area.getCommandGroups().addAll(commands.groups());
+		});
 		return area;
 	}
 
@@ -160,7 +170,10 @@ public abstract class Area {
 				Optional.ofNullable(area.getOutlineColor()),
 				area.getTags().isEmpty() ? Optional.empty() : Optional.of(List.copyOf(area.getTags())),
 				area.getZones().isEmpty() ? Optional.empty() : Optional.of(Map.copyOf(area.getZones())),
-				area.getAttachedData() == null || area.getAttachedData().isEmpty() ? Optional.empty() : Optional.of(area.getAttachedData()));
+				area.getAttachedData() == null || area.getAttachedData().isEmpty() ? Optional.empty() : Optional.of(area.getAttachedData()),
+				area.getCommandGroups().isEmpty() ?
+						Optional.empty() :
+						Optional.of(area.getCommandConfig()));
 	}
 
 	private record Metadata(
@@ -168,13 +181,15 @@ public abstract class Area {
 			Optional<Integer> outlineColor,
 			Optional<List<String>> tags,
 			Optional<Map<String, Zone>> zones,
-			Optional<CompoundTag> data) {
+			Optional<CompoundTag> data,
+			Optional<AreaCommandConfig> commands) {
 		private static final MapCodec<Metadata> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
 				UUIDUtil.CODEC.optionalFieldOf("UUID").forGetter(Metadata::uuid),
 				Codec.INT.optionalFieldOf("OutlineColor").forGetter(Metadata::outlineColor),
 				Codec.STRING.listOf().optionalFieldOf("Tags").forGetter(Metadata::tags),
 				Codec.unboundedMap(Codec.STRING, Zone.CODEC).optionalFieldOf("Zones").forGetter(Metadata::zones),
-				CompoundTag.CODEC.optionalFieldOf("Data").forGetter(Metadata::data)
+				CompoundTag.CODEC.optionalFieldOf("Data").forGetter(Metadata::data),
+				AreaCommandConfig.CODEC.optionalFieldOf("Commands").forGetter(Metadata::commands)
 		).apply(instance, Metadata::new));
 	}
 
@@ -293,6 +308,10 @@ public abstract class Area {
 			attachedData = new CompoundTag();
 		}
 		return attachedData;
+	}
+
+	public AreaCommandConfig getCommandConfig() {
+		return new AreaCommandConfig(commandGroups);
 	}
 
 	public abstract Optional<VoxelShape> getVoxelShape();

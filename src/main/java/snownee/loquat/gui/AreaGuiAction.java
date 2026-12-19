@@ -10,6 +10,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Explicit client-to-server operations. Rules of thumb:
@@ -58,6 +59,41 @@ public sealed interface AreaGuiAction {
 	record Spawn(UUID target, Identifier spawner, @Nullable Identifier difficulty) implements AreaGuiAction {
 	}
 
+	record AddCommandGroup(UUID target, boolean enter, Vec3 pos, String command) implements AreaGuiAction {
+	}
+
+	record RemoveCommandGroup(UUID target, int group) implements AreaGuiAction {
+	}
+
+	record MoveCommandGroup(UUID target, int from, int to) implements AreaGuiAction {
+	}
+
+	record SetCommandGroupPos(UUID target, int group, Vec3 pos) implements AreaGuiAction {
+	}
+
+	record SetCommandGroupTrigger(UUID target, int group, boolean enter) implements AreaGuiAction {
+	}
+
+	record AddCommand(UUID target, int group, String command) implements AreaGuiAction {
+	}
+
+	record SetCommand(UUID target, int group, int commandIndex, String command)
+			implements AreaGuiAction {
+	}
+
+	record RemoveCommand(UUID target, int group, int commandIndex) implements AreaGuiAction {
+	}
+
+	record MoveCommand(UUID target, int group, int from, int to) implements AreaGuiAction {
+	}
+
+	static boolean isCommandEdit(AreaGuiAction action) {
+		return action instanceof AddCommandGroup || action instanceof RemoveCommandGroup ||
+				action instanceof MoveCommandGroup || action instanceof SetCommandGroupPos ||
+				action instanceof SetCommandGroupTrigger || action instanceof AddCommand ||
+				action instanceof SetCommand || action instanceof RemoveCommand || action instanceof MoveCommand;
+	}
+
 	StreamCodec<RegistryFriendlyByteBuf, AreaGuiAction> STREAM_CODEC = new StreamCodec<>() {
 		@Override
 		public AreaGuiAction decode(RegistryFriendlyByteBuf buf) {
@@ -92,6 +128,44 @@ public sealed interface AreaGuiAction {
 							buf) : null;
 					yield new Spawn(target, spawner, difficulty);
 				}
+				case AreaGuiCodecs.ACTION_ADD_COMMAND_GROUP -> new AddCommandGroup(
+						AreaGuiCodecs.UUID_CODEC.decode(buf),
+						ByteBufCodecs.BOOL.decode(buf),
+						new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble()),
+						AreaGuiCodecs.STRING_CODEC.decode(buf));
+				case AreaGuiCodecs.ACTION_REMOVE_COMMAND_GROUP -> new RemoveCommandGroup(
+						AreaGuiCodecs.UUID_CODEC.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf));
+				case AreaGuiCodecs.ACTION_MOVE_COMMAND_GROUP -> new MoveCommandGroup(
+						AreaGuiCodecs.UUID_CODEC.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf));
+				case AreaGuiCodecs.ACTION_SET_COMMAND_GROUP_POS -> new SetCommandGroupPos(
+						AreaGuiCodecs.UUID_CODEC.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf),
+						new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble()));
+				case AreaGuiCodecs.ACTION_SET_COMMAND_GROUP_TRIGGER -> new SetCommandGroupTrigger(
+						AreaGuiCodecs.UUID_CODEC.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf),
+						ByteBufCodecs.BOOL.decode(buf));
+				case AreaGuiCodecs.ACTION_ADD_COMMAND -> new AddCommand(
+						AreaGuiCodecs.UUID_CODEC.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf),
+						AreaGuiCodecs.STRING_CODEC.decode(buf));
+				case AreaGuiCodecs.ACTION_SET_COMMAND -> new SetCommand(
+						AreaGuiCodecs.UUID_CODEC.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf),
+						AreaGuiCodecs.STRING_CODEC.decode(buf));
+				case AreaGuiCodecs.ACTION_REMOVE_COMMAND -> new RemoveCommand(
+						AreaGuiCodecs.UUID_CODEC.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf));
+				case AreaGuiCodecs.ACTION_MOVE_COMMAND -> new MoveCommand(
+						AreaGuiCodecs.UUID_CODEC.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf),
+						ByteBufCodecs.VAR_INT.decode(buf));
 				default -> throw new DecoderException("Unknown Area GUI action type: " + type);
 			};
 		}
@@ -158,6 +232,66 @@ public sealed interface AreaGuiAction {
 					if (hasDifficulty) {
 						AreaGuiCodecs.IDENTIFIER_CODEC.encode(buf, a.difficulty());
 					}
+				}
+				case AddCommandGroup a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_ADD_COMMAND_GROUP);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.target());
+					ByteBufCodecs.BOOL.encode(buf, a.enter());
+					buf.writeDouble(a.pos().x);
+					buf.writeDouble(a.pos().y);
+					buf.writeDouble(a.pos().z);
+					AreaGuiCodecs.STRING_CODEC.encode(buf, a.command());
+				}
+				case RemoveCommandGroup a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_REMOVE_COMMAND_GROUP);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.target());
+					ByteBufCodecs.VAR_INT.encode(buf, a.group());
+				}
+				case MoveCommandGroup a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_MOVE_COMMAND_GROUP);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.target());
+					ByteBufCodecs.VAR_INT.encode(buf, a.from());
+					ByteBufCodecs.VAR_INT.encode(buf, a.to());
+				}
+				case SetCommandGroupPos a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_SET_COMMAND_GROUP_POS);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.target());
+					ByteBufCodecs.VAR_INT.encode(buf, a.group());
+					buf.writeDouble(a.pos().x);
+					buf.writeDouble(a.pos().y);
+					buf.writeDouble(a.pos().z);
+				}
+				case SetCommandGroupTrigger a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_SET_COMMAND_GROUP_TRIGGER);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.target());
+					ByteBufCodecs.VAR_INT.encode(buf, a.group());
+					ByteBufCodecs.BOOL.encode(buf, a.enter());
+				}
+				case AddCommand a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_ADD_COMMAND);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.target());
+					ByteBufCodecs.VAR_INT.encode(buf, a.group());
+					AreaGuiCodecs.STRING_CODEC.encode(buf, a.command());
+				}
+				case SetCommand a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_SET_COMMAND);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.target());
+					ByteBufCodecs.VAR_INT.encode(buf, a.group());
+					ByteBufCodecs.VAR_INT.encode(buf, a.commandIndex());
+					AreaGuiCodecs.STRING_CODEC.encode(buf, a.command());
+				}
+				case RemoveCommand a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_REMOVE_COMMAND);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.target());
+					ByteBufCodecs.VAR_INT.encode(buf, a.group());
+					ByteBufCodecs.VAR_INT.encode(buf, a.commandIndex());
+				}
+				case MoveCommand a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_MOVE_COMMAND);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.target());
+					ByteBufCodecs.VAR_INT.encode(buf, a.group());
+					ByteBufCodecs.VAR_INT.encode(buf, a.from());
+					ByteBufCodecs.VAR_INT.encode(buf, a.to());
 				}
 			}
 		}

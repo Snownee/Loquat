@@ -133,13 +133,17 @@ final class AreaGuiStore {
 		Component message = Component.translatable(result.messageKey(), result.args().toArray());
 		AreaGuiScreen screen = activeScreen;
 		if (screen == null || Minecraft.getInstance().screen != screen) {
-			notifyOverlay(message);
+			if (!(AreaGuiAction.isCommandEdit(finished) && result.success())) {
+				notifyOverlay(message);
+			}
 			return;
 		}
 		if (screen != origin) {
 			// The previous screen session was closed and a new one was opened while the action was in flight.
 			// Its result belongs to the old session; refresh the new one instead of applying it to its forms.
-			notifyOverlay(message);
+			if (!(AreaGuiAction.isCommandEdit(finished) && result.success())) {
+				notifyOverlay(message);
+			}
 			requestState(true);
 			return;
 		}

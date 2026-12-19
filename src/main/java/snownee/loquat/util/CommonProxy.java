@@ -47,6 +47,7 @@ import snownee.loquat.command.argument.AreaArgument;
 import snownee.loquat.core.AreaEvent;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.Area;
+import snownee.loquat.core.command.AreaCommandRunner;
 import snownee.loquat.core.select.SelectionManager;
 import snownee.loquat.spawner.LycheeCompat;
 
@@ -134,6 +135,7 @@ public class CommonProxy {
 
 	public CommonProxy(IEventBus modEventBus) {
 		Loquat.init();
+		AreaCommandRunner.register();
 		if (Loquat.hasLychee) {
 			LycheeCompat.init(modEventBus);
 		}
