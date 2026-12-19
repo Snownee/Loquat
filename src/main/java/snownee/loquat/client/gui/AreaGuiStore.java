@@ -48,7 +48,7 @@ final class AreaGuiStore {
 	private AreaGuiStore() {
 	}
 
-	static void onAltPressed() {
+	static void onOpenWorkbenchPressed() {
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.screen != null) {
 			return;

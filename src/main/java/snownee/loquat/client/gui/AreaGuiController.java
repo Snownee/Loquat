@@ -2,6 +2,7 @@ package snownee.loquat.client.gui;
 
 import org.jetbrains.annotations.Nullable;
 
+import snownee.loquat.client.LoquatKeyMappings;
 import snownee.loquat.gui.AreaGuiResult;
 import snownee.loquat.gui.AreaGuiState;
 
@@ -14,13 +15,16 @@ public final class AreaGuiController {
 	}
 
 	/**
-	 * Handles an Alt press while no screen is open. Performs the tool/selection checks and opens the workbench.
+	 * Handles the workbench key while no screen is open. Performs the tool/selection checks and opens the workbench.
 	 */
-	public static void onAltPressed() {
-		AreaGuiStore.onAltPressed();
+	public static void onOpenWorkbenchPressed() {
+		AreaGuiStore.onOpenWorkbenchPressed();
 	}
 
 	public static void tick() {
+		while (LoquatKeyMappings.OPEN_WORKBENCH.consumeClick()) {
+			onOpenWorkbenchPressed();
+		}
 		AreaGuiStore.tick();
 	}
 

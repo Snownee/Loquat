@@ -1,4 +1,6 @@
 {
+	"key.category.loquat.workbench": "Loquat",
+	"key.loquat.open_workbench": "Open Area Workbench",
 	"loquat.command.areaAlreadyExists": "Area already exists",
 	"loquat.command.emptySelection": "Selection is empty",
 	"loquat.command.tooManySelections": "Too many selections",
@@ -71,7 +73,7 @@
 	"loquat.gui.title.short": "Areas",
 	"loquat.gui.tip": "Hover to preview, click to open or close details",
 	"loquat.gui.tip.dismiss": "Dismiss tip",
-	"loquat.gui.legend": "Esc: back · Alt: close",
+	"loquat.gui.legend": "Esc: back · %s: close",
 	"loquat.gui.camera.hint": "LMB-drag: look · MMB-drag: pan · WASD: move · RMB: select area · Wheel: zoom",
 	"loquat.gui.camera.hint.short": "LMB look · MMB pan · WASD move · RMB select · Wheel zoom",
 	"loquat.gui.loading": "Loading selected areas...",

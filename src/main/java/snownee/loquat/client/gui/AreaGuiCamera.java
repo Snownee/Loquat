@@ -16,9 +16,9 @@ import net.minecraft.world.phys.Vec3;
  * left-drag rotates the view, middle-drag pans it, and WASD flies freely along the view axes.
  */
 public final class AreaGuiCamera {
-	private static final double MOVE_SPEED = 10.0D;
+	private static final double MOVE_SPEED = 15.0D;
 	private static final double TICK_SECONDS = 1.0D / 20.0D;
-	private static final double PAN_DISTANCE = 8.0D;
+	private static final double PAN_DISTANCE = 16.0D;
 	private static final float VANILLA_TURN_FACTOR = 0.15F;
 	private static final double ZOOM_STEP = 1.15D;
 	private static final double ZOOM_RATE = 12.0D;

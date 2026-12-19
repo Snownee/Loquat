@@ -1,4 +1,6 @@
 {
+	"key.category.loquat.workbench": "Loquat",
+	"key.loquat.open_workbench": "打开区域工作台",
 	"loquat.command.areaAlreadyExists": "区域已存在",
 	"loquat.command.emptySelection": "选区为空",
 	"loquat.command.tooManySelections": "选区过多",
@@ -71,7 +73,7 @@
 	"loquat.gui.title.short": "区域",
 	"loquat.gui.tip": "悬停预览，点击打开或关闭详情",
 	"loquat.gui.tip.dismiss": "关闭提示",
-	"loquat.gui.legend": "Esc：返回 · Alt：关闭",
+	"loquat.gui.legend": "Esc：返回 · %s：关闭",
 	"loquat.gui.camera.hint": "左键拖拽：旋转 · 中键拖拽：平移 · WASD：移动 · 右键：选择区域 · 滚轮：缩放",
 	"loquat.gui.camera.hint.short": "左键旋转 · 中键平移 · WASD 移动 · 右键选择 · 滚轮缩放",
 	"loquat.gui.loading": "正在加载所选区域...",

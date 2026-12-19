@@ -35,6 +35,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.client.AreaOutlineColors;
+import snownee.loquat.client.LoquatKeyMappings;
 import snownee.loquat.client.LoquatClient;
 import snownee.loquat.client.LoquatClientConfig;
 import snownee.loquat.core.RestrictInstance;
@@ -108,8 +109,6 @@ public final class AreaGuiScreen extends Screen {
 	private static final int STYLE_PRIMARY = 1;
 	private static final int STYLE_DANGER = 2;
 	private static final int[] COLOR_PRESETS = {0xFFFFFF, 0x55FF7A, 0x4FE8F0, 0x5AA8FF, 0xB98CFF, 0xFFA84F, 0xFF6B6B};
-	private static final long ALT_LEFT = 342L;
-	private static final long ALT_RIGHT = 346L;
 
 	private static final class Hot {
 		final String id;
@@ -1299,6 +1298,29 @@ public final class AreaGuiScreen extends Screen {
 
 	// ---- Input events ----------------------------------------------------------------------------
 
+	private static boolean isWorkbenchKey(KeyEvent event) {
+		return LoquatKeyMappings.OPEN_WORKBENCH.matches(event)
+				&& LoquatKeyMappings.OPEN_WORKBENCH.getKeyModifier().isActive(null);
+	}
+
+	private static boolean isWorkbenchKey(MouseButtonEvent event) {
+		return LoquatKeyMappings.OPEN_WORKBENCH.matchesMouse(event)
+				&& LoquatKeyMappings.OPEN_WORKBENCH.getKeyModifier().isActive(null);
+	}
+
+	private boolean handleWorkbenchKey() {
+		if (leftMode == LeftMode.COMMANDS && modalMessageKey != null) {
+			playClick();
+			dismissModal(false);
+			return true;
+		}
+		if (leftMode == LeftMode.COMMANDS && AreaGuiStore.isBusy()) {
+			return true;
+		}
+		requestCloseGui();
+		return true;
+	}
+
 	@Override
 	public boolean preeditUpdated(@Nullable PreeditEvent event) {
 		preeditActive = event != null;
@@ -1316,9 +1338,12 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return false;
 		}
+		if (isWorkbenchKey(event)) {
+			return handleWorkbenchKey();
+		}
 		int key = event.key();
 		if (leftMode == LeftMode.COMMANDS && modalMessageKey != null) {
-			if (key == ALT_LEFT || key == ALT_RIGHT || event.isEscape() || key == 259) {
+			if (event.isEscape() || key == 259) {
 				playClick();
 				dismissModal(false);
 				return true;
@@ -1336,10 +1361,6 @@ public final class AreaGuiScreen extends Screen {
 			return true;
 		}
 		if (leftMode == LeftMode.COMMANDS && AreaGuiStore.isBusy()) {
-			return true;
-		}
-		if (key == ALT_LEFT || key == ALT_RIGHT) {
-			requestCloseGui();
 			return true;
 		}
 		if (AreaGuiCamera.isCapturing() || AreaGuiCamera.isPanning()) {
@@ -1471,6 +1492,9 @@ public final class AreaGuiScreen extends Screen {
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (closed) {
 			return false;
+		}
+		if (isWorkbenchKey(event)) {
+			return handleWorkbenchKey();
 		}
 		if (AreaGuiCamera.isCapturing() || AreaGuiCamera.isPanning()) {
 			return true;
@@ -2714,7 +2738,11 @@ public final class AreaGuiScreen extends Screen {
 				false,
 				opsTip,
 				this::togglePaletteAll);
-		textCentered(tr("loquat.gui.legend"), cx + cw / 2F, footerTop + 36F, AreaGuiTheme.TEXT_MUTED);
+		textCentered(
+				tr("loquat.gui.legend", LoquatKeyMappings.OPEN_WORKBENCH.getTranslatedKeyMessage().getString()),
+				cx + cw / 2F,
+				footerTop + 36F,
+				AreaGuiTheme.TEXT_MUTED);
 
 		layerAlpha = 1F;
 	}
