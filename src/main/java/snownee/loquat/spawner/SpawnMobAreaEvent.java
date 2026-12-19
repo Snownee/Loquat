@@ -31,7 +31,9 @@ public class SpawnMobAreaEvent extends AreaEvent {
 	@Getter
 	private final Spawner spawner;
 	private final Difficulty difficulty;
+	@Getter
 	private final Identifier difficultyId;
+	@Getter
 	private int lastWave;
 	private final List<ActiveWave> waves = Lists.newArrayList();
 

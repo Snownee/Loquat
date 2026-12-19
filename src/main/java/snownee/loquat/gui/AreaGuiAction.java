@@ -50,9 +50,6 @@ public sealed interface AreaGuiAction {
 	record Place(List<UUID> targets, Identifier program) implements AreaGuiAction {
 	}
 
-	record ClearEvents(List<UUID> targets) implements AreaGuiAction {
-	}
-
 	record ClearRestrictions(List<UUID> targets) implements AreaGuiAction {
 	}
 
@@ -60,6 +57,9 @@ public sealed interface AreaGuiAction {
 	}
 
 	record Spawn(UUID target, Identifier spawner, @Nullable Identifier difficulty) implements AreaGuiAction {
+	}
+
+	record StopEvent(UUID event) implements AreaGuiAction {
 	}
 
 	record AddCommandGroup(UUID target, boolean enter, Vec3 pos, String command) implements AreaGuiAction {
@@ -118,7 +118,6 @@ public sealed interface AreaGuiAction {
 				case AreaGuiCodecs.ACTION_PLACE -> new Place(
 						AreaGuiCodecs.readTargets(buf),
 						AreaGuiCodecs.IDENTIFIER_CODEC.decode(buf));
-				case AreaGuiCodecs.ACTION_CLEAR_EVENTS -> new ClearEvents(AreaGuiCodecs.readTargets(buf));
 				case AreaGuiCodecs.ACTION_CLEAR_RESTRICTIONS -> new ClearRestrictions(AreaGuiCodecs.readTargets(buf));
 				case AreaGuiCodecs.ACTION_SET_RESTRICTIONS -> new SetRestrictions(
 						AreaGuiCodecs.readTargets(buf),
@@ -170,6 +169,7 @@ public sealed interface AreaGuiAction {
 						ByteBufCodecs.VAR_INT.decode(buf),
 						ByteBufCodecs.VAR_INT.decode(buf));
 				case AreaGuiCodecs.ACTION_SELECT -> new Select(AreaGuiCodecs.readTargets(buf));
+				case AreaGuiCodecs.ACTION_STOP_EVENT -> new StopEvent(AreaGuiCodecs.UUID_CODEC.decode(buf));
 				default -> throw new DecoderException("Unknown Area GUI action type: " + type);
 			};
 		}
@@ -217,10 +217,6 @@ public sealed interface AreaGuiAction {
 					AreaGuiCodecs.writeTargets(buf, a.targets());
 					AreaGuiCodecs.IDENTIFIER_CODEC.encode(buf, a.program());
 				}
-				case ClearEvents a -> {
-					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_CLEAR_EVENTS);
-					AreaGuiCodecs.writeTargets(buf, a.targets());
-				}
 				case ClearRestrictions a -> {
 					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_CLEAR_RESTRICTIONS);
 					AreaGuiCodecs.writeTargets(buf, a.targets());
@@ -240,6 +236,10 @@ public sealed interface AreaGuiAction {
 					if (hasDifficulty) {
 						AreaGuiCodecs.IDENTIFIER_CODEC.encode(buf, a.difficulty());
 					}
+				}
+				case StopEvent a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_STOP_EVENT);
+					AreaGuiCodecs.UUID_CODEC.encode(buf, a.event());
 				}
 				case AddCommandGroup a -> {
 					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_ADD_COMMAND_GROUP);

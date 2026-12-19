@@ -67,6 +67,7 @@ public final class AreaGuiTheme {
 	public static final int HEADER_HEIGHT = 44;
 	public static final int FOOTER_HEIGHT = 36;
 	public static final int SCROLLBAR_WIDTH = 3;
+	public static final int SCROLL_FADE = 24;
 	public static final int TOOLTIP_MAX_WIDTH = 220;
 	public static final int TOOLTIP_PADDING_X = 8;
 	public static final int TOOLTIP_PADDING_Y = 6;
@@ -78,6 +79,7 @@ public final class AreaGuiTheme {
 	public static final long MOTION_FAST = 110L;
 	public static final long MOTION_NORMAL = 180L;
 	public static final long MOTION_SLOW = 240L;
+	public static final long MOTION_EXIT = 160L;
 	public static final long TOOLTIP_FADE = 90L;
 	public static final float PANEL_SLIDE = 18F;
 	public static final float TOAST_LIFETIME = 3400F;

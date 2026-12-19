@@ -41,7 +41,16 @@ final class AreaGuiToasts {
 		entries.clear();
 	}
 
-	void render(GuiGraphicsExtractor graphics, Font font, int screenWidth, int mouseX, int mouseY, long now, float dt) {
+	void render(
+			GuiGraphicsExtractor graphics,
+			Font font,
+			int screenWidth,
+			int mouseX,
+			int mouseY,
+			long now,
+			float dt,
+			float fade
+	) {
 		if (entries.isEmpty()) {
 			return;
 		}
@@ -86,7 +95,7 @@ final class AreaGuiToasts {
 		float opacity = hovered ? HOVER_ALPHA : 1F;
 		for (Entry entry : entries) {
 			float yy = entry.drawY;
-			float alpha = entry.drawAlpha * opacity;
+			float alpha = entry.drawAlpha * opacity * fade;
 			int accent = entry.error ? AreaGuiTheme.DANGER : AreaGuiTheme.SUCCESS;
 			int bg = GuiDraw.withAlpha(GuiDraw.mix(AreaGuiTheme.PANEL_RAISED, accent, 0.14F), alpha);
 			GuiDraw.shadow(graphics, x, yy + 1F, Math.round(width), Math.round(height), AreaGuiTheme.CONTROL_RADIUS, alpha * 0.9F, 5);

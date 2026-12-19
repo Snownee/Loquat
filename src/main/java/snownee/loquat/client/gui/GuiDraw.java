@@ -177,6 +177,11 @@ public final class GuiDraw {
 		return 1F - remaining * remaining * remaining;
 	}
 
+	public static float easeInCubic(float t) {
+		float clamped = Math.max(0F, Math.min(1F, t));
+		return clamped * clamped * clamped;
+	}
+
 	public static float easeInOutCubic(float t) {
 		float clamped = Math.max(0F, Math.min(1F, t));
 		if (clamped < 0.5F) {

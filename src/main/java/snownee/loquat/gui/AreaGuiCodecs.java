@@ -32,6 +32,7 @@ final class AreaGuiCodecs {
 	static final int MAX_PLAYER_RESTRICTIONS = 1024;
 	static final int MAX_PLAYERS = 1024;
 	static final int MAX_IDS = 1024;
+	static final int MAX_EVENTS = 1024;
 	static final int MAX_ARGS = 16;
 
 	static final int ACTION_SET_COLOR = 0;
@@ -42,7 +43,6 @@ final class AreaGuiCodecs {
 	static final int ACTION_DELETE = 5;
 	static final int ACTION_EMPTY = 6;
 	static final int ACTION_PLACE = 7;
-	static final int ACTION_CLEAR_EVENTS = 8;
 	static final int ACTION_CLEAR_RESTRICTIONS = 9;
 	static final int ACTION_SET_RESTRICTIONS = 10;
 	static final int ACTION_SPAWN = 11;
@@ -56,6 +56,7 @@ final class AreaGuiCodecs {
 	static final int ACTION_MOVE_COMMAND = 19;
 	static final int ACTION_SET_COMMAND_GROUP_TRIGGER = 20;
 	static final int ACTION_SELECT = 21;
+	static final int ACTION_STOP_EVENT = 22;
 
 	static final StreamCodec<ByteBuf, String> STRING_CODEC = ByteBufCodecs.stringUtf8(512);
 	static final StreamCodec<ByteBuf, String> KEY_CODEC = ByteBufCodecs.stringUtf8(256);

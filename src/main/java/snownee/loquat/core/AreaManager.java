@@ -3,6 +3,7 @@ package snownee.loquat.core;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -573,6 +574,37 @@ public class AreaManager extends SavedData {
 
 	public List<AreaEvent> events() {
 		return Collections.unmodifiableList(events);
+	}
+
+	public List<AreaEvent> activeEvents() {
+		if (pendingEvents.isEmpty()) {
+			return events();
+		}
+		List<AreaEvent> all = new ArrayList<>(events.size() + pendingEvents.size());
+		all.addAll(events);
+		all.addAll(pendingEvents);
+		return all;
+	}
+
+	public boolean stopEvent(UUID eventId) {
+		for (Iterator<AreaEvent> it = events.iterator(); it.hasNext(); ) {
+			AreaEvent event = it.next();
+			if (event.getId().equals(eventId)) {
+				it.remove();
+				removeEvent(event, AreaEvent.RemoveReason.STOPPED);
+				setDirty();
+				return true;
+			}
+		}
+		for (Iterator<AreaEvent> it = pendingEvents.iterator(); it.hasNext(); ) {
+			AreaEvent event = it.next();
+			if (event.getId().equals(eventId)) {
+				it.remove();
+				removeEvent(event, AreaEvent.RemoveReason.STOPPED);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public void addEvent(AreaEvent event) {

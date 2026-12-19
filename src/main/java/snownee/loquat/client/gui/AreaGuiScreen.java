@@ -62,16 +62,15 @@ public final class AreaGuiScreen extends Screen {
 		PALETTE,
 		FORM,
 		CONFIRM,
-		COMMANDS
+		EVENTS
 	}
 
 	private enum Group {
 		APPEARANCE("loquat.gui.group.appearance"),
 		CONTENT("loquat.gui.group.content"),
-		MANAGE("loquat.gui.group.manage"),
 		ACCESS("loquat.gui.group.access"),
 		AUTOMATION("loquat.gui.group.automation"),
-		SPAWN("loquat.gui.group.spawn");
+		MANAGE("loquat.gui.group.manage");
 
 		final String key;
 
@@ -85,16 +84,14 @@ public final class AreaGuiScreen extends Screen {
 		TAGS("loquat.gui.action.tags", "loquat.gui.action.tags.desc", UiIcon.TAG, Group.APPEARANCE),
 		PLACE("loquat.gui.action.place", "loquat.gui.action.place.desc", UiIcon.LAYERS, Group.CONTENT),
 		EMPTY("loquat.gui.action.empty", "loquat.gui.action.empty.desc", UiIcon.ERASE, Group.CONTENT),
-		DELETE("loquat.gui.action.delete", "loquat.gui.action.delete.desc", UiIcon.TRASH, Group.MANAGE),
-		CLEAR_EVENTS("loquat.gui.action.clearEvents", "loquat.gui.action.clearEvents.desc", UiIcon.SPARKLES, Group.MANAGE),
 		CLEAR_RESTRICTIONS(
 				"loquat.gui.action.clearRestrictions",
 				"loquat.gui.action.clearRestrictions.desc",
 				UiIcon.SHIELD,
 				Group.MANAGE),
 		RESTRICTIONS("loquat.gui.action.restrictions", "loquat.gui.action.restrictions.desc", UiIcon.SHIELD, Group.ACCESS),
-		COMMANDS("loquat.gui.action.commands", "loquat.gui.action.commands.desc", UiIcon.COMMAND, Group.AUTOMATION),
-		SPAWN("loquat.gui.action.spawn", "loquat.gui.action.spawn.desc", UiIcon.CUBE, Group.SPAWN);
+		EVENTS("loquat.gui.action.events", "loquat.gui.action.events.desc", UiIcon.COMMAND, Group.AUTOMATION),
+		DELETE("loquat.gui.action.delete", "loquat.gui.action.delete.desc", UiIcon.TRASH, Group.MANAGE);
 
 		final String titleKey;
 		final String descKey;
@@ -112,6 +109,7 @@ public final class AreaGuiScreen extends Screen {
 	private static final int STYLE_SECONDARY = 0;
 	private static final int STYLE_PRIMARY = 1;
 	private static final int STYLE_DANGER = 2;
+	private static final float CAMERA_CLICK_SLOP = 4F;
 	private static final int[] COLOR_PRESETS = {0xFFFFFF, 0x55FF7A, 0x4FE8F0, 0x5AA8FF, 0xB98CFF, 0xFFA84F, 0xFF6B6B};
 
 	private static final class Hot {
@@ -168,6 +166,8 @@ public final class AreaGuiScreen extends Screen {
 		float thumbY;
 		float thumbH;
 		boolean scrollable;
+		float fadeTop;
+		float fadeBottom;
 
 		boolean containsScrollbar(double px, double py) {
 			if (!scrollable) {
@@ -191,6 +191,8 @@ public final class AreaGuiScreen extends Screen {
 	@Nullable
 	private UUID hoveredCard;
 	@Nullable
+	private UUID hoveredWorldArea;
+	@Nullable
 	private UUID focusedArea;
 
 	private LeftMode leftMode = LeftMode.NONE;
@@ -204,6 +206,10 @@ public final class AreaGuiScreen extends Screen {
 	private float leftPageDir = 1F;
 	private long leftPageStart;
 	private float introProgress;
+	private boolean closing;
+	private boolean closeFinishScheduled;
+	private float closeProgress;
+	private float exitAmount;
 
 	@Nullable
 	private OpKind formKind;
@@ -280,19 +286,15 @@ public final class AreaGuiScreen extends Screen {
 		COMMAND
 	}
 
-	private enum CommandsFilter {
-		ALL("loquat.gui.commands.tab.all"),
-		ENTER("loquat.gui.commands.tab.enter"),
-		LEAVE("loquat.gui.commands.tab.leave");
+	private enum EventsFilter {
+		ALL("loquat.gui.events.tab.all"),
+		COMMANDS("loquat.gui.events.tab.commands"),
+		EVENTS("loquat.gui.events.tab.events");
 
 		final String key;
 
-		CommandsFilter(String key) {
+		EventsFilter(String key) {
 			this.key = key;
-		}
-
-		boolean matches(boolean enter) {
-			return this == ALL || (this == ENTER) == enter;
 		}
 	}
 
@@ -301,7 +303,15 @@ public final class AreaGuiScreen extends Screen {
 
 	@Nullable
 	private UUID commandsArea;
-	private CommandsFilter commandsFilter = CommandsFilter.ALL;
+	private static EventsFilter lastEventsFilter = EventsFilter.ALL;
+	private EventsFilter eventsFilter = EventsFilter.ALL;
+	private boolean eventsSpawnForm;
+	private boolean eventsMenuOpen;
+	private float eventsMenuAmount;
+	private float eventsAddX;
+	private float eventsAddY;
+	private float eventsAddW;
+	private float eventsAddH;
 	private int commandsGroup = -1;
 	private boolean commandsDraft;
 	private boolean commandsDraftEnter = true;
@@ -376,6 +386,9 @@ public final class AreaGuiScreen extends Screen {
 	private Runnable defaultEnterAction;
 	private boolean preeditActive;
 	private boolean selecting;
+	private double cameraClickX;
+	private double cameraClickY;
+	private float cameraDragDistance;
 
 	// Layout rectangles (logical pixels) of the most recent frame.
 	private int rightX;
@@ -429,17 +442,17 @@ public final class AreaGuiScreen extends Screen {
 	@Override
 	public void tick() {
 		super.tick();
-		if (closed) {
+		if (closed || closing) {
 			return;
 		}
 		Minecraft minecraft = Minecraft.getInstance();
 		LocalPlayer player = minecraft.player;
 		if (player == null) {
-			closeGui();
+			closeImmediately();
 			return;
 		}
 		if (!player.level().dimension().equals(dimensionKey)) {
-			closeGui();
+			closeImmediately();
 			return;
 		}
 		if (!SelectionManager.isHoldingTool(player)) {
@@ -489,10 +502,45 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void closeGui() {
+		if (closed || closing) {
+			return;
+		}
+		if (LoquatClientConfig.reducedMotion) {
+			onClose();
+			return;
+		}
+		closing = true;
+		closeFinishScheduled = false;
+		closeProgress = 0F;
+		exitAmount = 0F;
+		endSelectionDrag();
+		AreaGuiCamera.cancelDrags();
+		activeInput = null;
+		focusedId = null;
+		eventsMenuOpen = false;
+		dragKind = DragKind.NONE;
+		scrollDrag = null;
+		commandInputSuggestions.reset();
+	}
+
+	private void closeImmediately() {
 		if (closed) {
 			return;
 		}
+		closing = false;
 		onClose();
+	}
+
+	private void finishClose() {
+		if (closed) {
+			return;
+		}
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.screen == this) {
+			minecraft.setScreen(null);
+		} else {
+			cleanup();
+		}
 	}
 
 	private void cleanup() {
@@ -500,6 +548,7 @@ public final class AreaGuiScreen extends Screen {
 			return;
 		}
 		closed = true;
+		closing = false;
 		endSelectionDrag();
 		AreaGuiCamera.stop();
 		saveUiState();
@@ -523,7 +572,7 @@ public final class AreaGuiScreen extends Screen {
 	// ---- Callbacks from the store ----------------------------------------------------------------
 
 	void onSnapshot(AreaGuiState newState) {
-		if (closed) {
+		if (closed || closing) {
 			return;
 		}
 		state = newState;
@@ -586,7 +635,7 @@ public final class AreaGuiScreen extends Screen {
 				}
 			}
 			case PALETTE -> root = AreaGuiUiState.RootMode.PALETTE;
-			case FORM, CONFIRM, COMMANDS -> {
+			case FORM, CONFIRM, EVENTS -> {
 				if (focusedArea != null && findEntry(focusedArea) != null) {
 					root = AreaGuiUiState.RootMode.DETAILS;
 					focus = focusedArea.toString();
@@ -623,7 +672,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	void onActionResult(AreaGuiAction action, AreaGuiResult result, AreaGuiState newState) {
-		if (closed) {
+		if (closed || closing) {
 			return;
 		}
 		state = newState;
@@ -632,7 +681,7 @@ public final class AreaGuiScreen extends Screen {
 			if (result.success()) {
 				commandFailureRestore = null;
 				errorBanner = null;
-				if (leftMode == LeftMode.COMMANDS) {
+				if (leftMode == LeftMode.EVENTS) {
 					if (action instanceof AreaGuiAction.AddCommandGroup) {
 						openLastCommandGroupAfterCreate();
 					} else {
@@ -682,6 +731,11 @@ public final class AreaGuiScreen extends Screen {
 				}
 			} else if (leftMode == LeftMode.FORM && formKind == OpKind.RESTRICTIONS) {
 				lastRestrictionTarget = null; // reload the toggles from the fresh snapshot
+			} else if (leftMode == LeftMode.EVENTS && action instanceof AreaGuiAction.Spawn) {
+				eventsSpawnForm = false;
+				activeInput = null;
+				focusedId = null;
+				resetScroll("left");
 			}
 			if (noChange && (action instanceof AreaGuiAction.AddTag || action instanceof AreaGuiAction.RemoveTag)) {
 				tagInput.clear();
@@ -763,7 +817,7 @@ public final class AreaGuiScreen extends Screen {
 			doCloseLeft();
 			return;
 		}
-		if (leftMode == LeftMode.COMMANDS) {
+		if (leftMode == LeftMode.EVENTS) {
 			List<UUID> targets = resolveScope();
 			if (targets.size() != 1 || commandsArea == null || !targets.get(0).equals(commandsArea) ||
 					findEntry(commandsArea) == null) {
@@ -786,9 +840,7 @@ public final class AreaGuiScreen extends Screen {
 			closeLeft();
 			return;
 		}
-		if (leftMode == LeftMode.FORM && (formKind == OpKind.RESTRICTIONS || formKind == OpKind.SPAWN) && targets.size() != 1) {
-			closeLeft();
-		} else if (leftMode == LeftMode.CONFIRM && confirmKind == OpKind.SPAWN && targets.size() != 1) {
+		if (leftMode == LeftMode.FORM && formKind == OpKind.RESTRICTIONS && targets.size() != 1) {
 			closeLeft();
 		}
 	}
@@ -877,7 +929,16 @@ public final class AreaGuiScreen extends Screen {
 		}
 		activeInput = null;
 		errorBanner = null;
-		if (leftMode == LeftMode.COMMANDS) {
+		if (leftMode == LeftMode.EVENTS) {
+			if (eventsMenuOpen) {
+				eventsMenuOpen = false;
+				focusedId = null;
+				return;
+			}
+			if (eventsSpawnForm) {
+				leaveEventsSpawnForm();
+				return;
+			}
 			if (commandsDraft || commandsGroup >= 0) {
 				leaveCommandGroupToList();
 				return;
@@ -925,7 +986,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private void transitionLeft(LeftMode mode) {
 		LeftMode previous = leftMode;
-		if (mode != LeftMode.COMMANDS && previous == LeftMode.COMMANDS) {
+		if (mode != LeftMode.EVENTS && previous == LeftMode.EVENTS) {
 			clearCommandsEditorState();
 		}
 		if (mode != LeftMode.NONE) {
@@ -952,7 +1013,7 @@ public final class AreaGuiScreen extends Screen {
 
 	private static int pageOrder(LeftMode mode) {
 		return switch (mode) {
-			case FORM, COMMANDS -> 2;
+			case FORM, EVENTS -> 2;
 			case CONFIRM -> 3;
 			default -> 1;
 		};
@@ -1026,14 +1087,6 @@ public final class AreaGuiScreen extends Screen {
 				activeInput = restrictInput;
 				focusedId = "restriction:target";
 			}
-			case SPAWN -> {
-				if (selectedSpawner != null && (state == null || !state.spawners().contains(selectedSpawner))) {
-					selectedSpawner = null;
-				}
-				if (selectedDifficulty != null && (state == null || !state.difficulties().contains(selectedDifficulty))) {
-					selectedDifficulty = null;
-				}
-			}
 			default -> {
 			}
 		}
@@ -1092,9 +1145,9 @@ public final class AreaGuiScreen extends Screen {
 
 	private void openPaletteAction(OpKind op) {
 		switch (op) {
-			case COMMANDS -> openCommandsPanel();
-			case COLOR, TAGS, PLACE, RESTRICTIONS, SPAWN -> openForm(op);
-			case EMPTY, DELETE, CLEAR_EVENTS -> openConfirmFromPalette(op);
+			case EVENTS -> openEventsPanel();
+			case COLOR, TAGS, PLACE, RESTRICTIONS -> openForm(op);
+			case EMPTY, DELETE -> openConfirmFromPalette(op);
 			default -> {
 			}
 		}
@@ -1107,9 +1160,9 @@ public final class AreaGuiScreen extends Screen {
 		scopeAll = false;
 		explicitScope = List.of(focusedArea);
 		switch (op) {
-			case COMMANDS -> openCommandsPanel();
-			case COLOR, TAGS, PLACE, RESTRICTIONS, SPAWN -> openForm(op);
-			case EMPTY, DELETE, CLEAR_EVENTS -> openConfirmFromPalette(op);
+			case EVENTS -> openEventsPanel();
+			case COLOR, TAGS, PLACE, RESTRICTIONS -> openForm(op);
+			case EMPTY, DELETE -> openConfirmFromPalette(op);
 			default -> {
 			}
 		}
@@ -1212,15 +1265,8 @@ public final class AreaGuiScreen extends Screen {
 		return switch (confirmKind) {
 			case DELETE -> new AreaGuiAction.Delete(targets);
 			case EMPTY -> new AreaGuiAction.Empty(targets);
-			case CLEAR_EVENTS -> new AreaGuiAction.ClearEvents(targets);
 			case CLEAR_RESTRICTIONS -> new AreaGuiAction.ClearRestrictions(targets);
 			case PLACE -> selectedProgram == null ? null : new AreaGuiAction.Place(targets, selectedProgram);
-			case SPAWN -> {
-				if (targets.size() != 1 || !state.spawnAvailable() || selectedSpawner == null) {
-					yield null;
-				}
-				yield new AreaGuiAction.Spawn(targets.get(0), selectedSpawner, selectedDifficulty);
-			}
 			default -> null;
 		};
 	}
@@ -1320,6 +1366,8 @@ public final class AreaGuiScreen extends Screen {
 		st.offset = 0F;
 		st.target = 0F;
 		st.max = 0F;
+		st.fadeTop = 0F;
+		st.fadeBottom = 0F;
 	}
 
 	private void updateScrollOffsets() {
@@ -1354,12 +1402,12 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private boolean handleWorkbenchKey() {
-		if (leftMode == LeftMode.COMMANDS && modalMessageKey != null) {
+		if (leftMode == LeftMode.EVENTS && modalMessageKey != null) {
 			playClick();
 			dismissModal(false);
 			return true;
 		}
-		if (leftMode == LeftMode.COMMANDS && AreaGuiStore.isBusy()) {
+		if (leftMode == LeftMode.EVENTS && AreaGuiStore.isBusy()) {
 			return true;
 		}
 		requestCloseGui();
@@ -1383,11 +1431,14 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return false;
 		}
+		if (closing) {
+			return true;
+		}
 		if (isWorkbenchKey(event)) {
 			return handleWorkbenchKey();
 		}
 		int key = event.key();
-		if (leftMode == LeftMode.COMMANDS && modalMessageKey != null) {
+		if (leftMode == LeftMode.EVENTS && modalMessageKey != null) {
 			if (event.isEscape() || key == 259) {
 				playClick();
 				dismissModal(false);
@@ -1405,7 +1456,7 @@ public final class AreaGuiScreen extends Screen {
 			}
 			return true;
 		}
-		if (leftMode == LeftMode.COMMANDS && AreaGuiStore.isBusy()) {
+		if (leftMode == LeftMode.EVENTS && AreaGuiStore.isBusy()) {
 			return true;
 		}
 		if (AreaGuiCamera.isCapturing() || AreaGuiCamera.isPanning()) {
@@ -1419,8 +1470,13 @@ public final class AreaGuiScreen extends Screen {
 			return true;
 		}
 		if (event.isEscape()) {
-			if (leftMode == LeftMode.COMMANDS) {
-				if (commandsDraft || commandsGroup >= 0) {
+			if (leftMode == LeftMode.EVENTS) {
+				if (eventsMenuOpen) {
+					eventsMenuOpen = false;
+					focusedId = null;
+				} else if (eventsSpawnForm) {
+					requestCommandLeave(this::leaveEventsSpawnForm);
+				} else if (commandsDraft || commandsGroup >= 0) {
 					requestCommandLeave(this::leaveCommandGroupToList);
 				} else {
 					requestCommandLeave(this::doCloseLeft);
@@ -1435,7 +1491,7 @@ public final class AreaGuiScreen extends Screen {
 			return true;
 		}
 		if (key == 258) { // Tab / Shift+Tab focus cycling
-			if (leftMode == LeftMode.COMMANDS && activeInput != null && isCommandsInput(activeInput) &&
+			if (leftMode == LeftMode.EVENTS && activeInput != null && isCommandsInput(activeInput) &&
 					isCommandsInputDirty()) {
 				attemptCommitActiveCommandInput();
 				return true;
@@ -1521,7 +1577,13 @@ public final class AreaGuiScreen extends Screen {
 
 	@Override
 	public boolean charTyped(CharacterEvent event) {
-		if (closed || activeInput == null) {
+		if (closed) {
+			return false;
+		}
+		if (closing) {
+			return true;
+		}
+		if (activeInput == null) {
 			return false;
 		}
 		if (preeditActive) {
@@ -1542,6 +1604,9 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return false;
 		}
+		if (closing) {
+			return true;
+		}
 		if (isWorkbenchKey(event)) {
 			return handleWorkbenchKey();
 		}
@@ -1552,7 +1617,7 @@ public final class AreaGuiScreen extends Screen {
 		lastMouseY = event.y();
 		keyboardFocusVisible = false;
 		int button = event.button();
-		if (leftMode == LeftMode.COMMANDS) {
+		if (leftMode == LeftMode.EVENTS) {
 			if (modalMessageKey != null) {
 				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 					Hot clicked = hotAt(event.x(), event.y());
@@ -1574,6 +1639,26 @@ public final class AreaGuiScreen extends Screen {
 				return true;
 			}
 			syncCommandSuggestions();
+			if (eventsMenuOpen) {
+				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+					for (int i = hits.size() - 1; i >= 0; i--) {
+						Hot hot = hits.get(i);
+						if (!hot.id.startsWith("events:menu:") || !hot.contains(event.x(), event.y())) {
+							continue;
+						}
+						if (hot.enabled && hot.action != null) {
+							focusedId = hot.focusable ? hot.id : focusedId;
+							flashPress(hot.id);
+							playClick();
+							eventsMenuOpen = false;
+							hot.action.run();
+						}
+						return true;
+					}
+					eventsMenuOpen = false;
+				}
+				return true;
+			}
 			if (activeInput != null && isCommandsInput(activeInput) && isCommandsInputDirty()) {
 				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 					Hot clicked = hotAt(event.x(), event.y());
@@ -1596,20 +1681,12 @@ public final class AreaGuiScreen extends Screen {
 			}
 		}
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !isOverUi(event.x(), event.y())) {
-			UUID clickedArea = areaAt(event.x(), event.y());
-			if (clickedArea != null) {
-				endSelectionDrag();
-				activeInput = null;
-				focusedId = null;
-				requestCommandLeave(() -> openDetails(clickedArea));
-				return true;
-			}
-			if (leftMode == LeftMode.DETAILS) {
-				closeLeft();
-			}
 			endSelectionDrag();
 			activeInput = null;
 			focusedId = null;
+			cameraClickX = event.x();
+			cameraClickY = event.y();
+			cameraDragDistance = 0F;
 			AreaGuiCamera.beginCapture();
 			return true;
 		}
@@ -1684,17 +1761,40 @@ public final class AreaGuiScreen extends Screen {
 
 	@Override
 	public void mouseMoved(double x, double y) {
-		if (closed || !AreaGuiCamera.isCapturing()) {
+		if (closed || closing || !AreaGuiCamera.isCapturing()) {
 			return;
 		}
 		var mouse = minecraft.mouseHandler;
-		AreaGuiCamera.look(mouse.getXVelocity(), mouse.getYVelocity());
+		double dx = mouse.getXVelocity();
+		double dy = mouse.getYVelocity();
+		cameraDragDistance += (float) Math.hypot(dx, dy);
+		AreaGuiCamera.look(dx, dy);
+	}
+
+	private void handleWorldLeftClick(double px, double py) {
+		UUID clickedArea = areaAt(px, py);
+		if (clickedArea != null) {
+			endSelectionDrag();
+			activeInput = null;
+			focusedId = null;
+			requestCommandLeave(() -> openDetails(clickedArea));
+			return;
+		}
+		if (leftMode == LeftMode.DETAILS) {
+			closeLeft();
+		}
+		endSelectionDrag();
+		activeInput = null;
+		focusedId = null;
 	}
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
 		if (closed) {
 			return false;
+		}
+		if (closing) {
+			return true;
 		}
 		if (AreaGuiCamera.isCapturing()) {
 			return true;
@@ -1725,6 +1825,9 @@ public final class AreaGuiScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
+		if (closing) {
+			return true;
+		}
 		if (dragKind != DragKind.NONE) {
 			if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 				finishDrag();
@@ -1737,7 +1840,11 @@ public final class AreaGuiScreen extends Screen {
 		}
 		if (AreaGuiCamera.isCapturing()) {
 			if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+				boolean click = cameraDragDistance <= CAMERA_CLICK_SLOP;
 				AreaGuiCamera.endCapture();
+				if (click && !closed) {
+					handleWorldLeftClick(cameraClickX, cameraClickY);
+				}
 			}
 			return true;
 		}
@@ -1779,6 +1886,9 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return false;
 		}
+		if (closing) {
+			return true;
+		}
 		if (AreaGuiCamera.isCapturing()) {
 			AreaGuiCamera.zoom(scrollY);
 			return true;
@@ -1789,6 +1899,9 @@ public final class AreaGuiScreen extends Screen {
 			return true;
 		}
 		syncCommandSuggestions();
+		if (leftMode == LeftMode.EVENTS && eventsMenuOpen) {
+			eventsMenuOpen = false;
+		}
 		float delta = (float) -scrollY * 28F;
 		if (leftMode != LeftMode.NONE && leftProgress > 0.05F && x >= leftX && x < leftX + leftW && y >= leftY && y < leftY + leftH) {
 			ScrollState st = scroll("left");
@@ -1824,13 +1937,13 @@ public final class AreaGuiScreen extends Screen {
 			return true;
 		}
 		if ((leftMode != LeftMode.NONE || leftProgress > 0.002F) && leftW > 0) {
-			float leftEdge = leftX - (1F - leftProgress) * AreaGuiTheme.PANEL_SLIDE;
+			float leftEdge = leftX - ((1F - leftProgress) + exitAmount) * AreaGuiTheme.PANEL_SLIDE;
 			if (px >= leftEdge && px < leftEdge + leftW && py >= leftY && py < leftY + leftH) {
 				return true;
 			}
 		}
 		if (rightW > 0) {
-			float rightEdge = rightX + (1F - introProgress) * AreaGuiTheme.PANEL_SLIDE;
+			float rightEdge = rightX + ((1F - introProgress) + exitAmount) * AreaGuiTheme.PANEL_SLIDE;
 			if (px >= rightEdge && px < rightEdge + rightW && py >= rightY && py < rightY + rightH) {
 				return true;
 			}
@@ -1840,7 +1953,7 @@ public final class AreaGuiScreen extends Screen {
 
 	@Nullable
 	public Vec3 hoverRayDirection(Camera camera) {
-		if (closed || AreaGuiCamera.isCapturing()) {
+		if (closed || closing || AreaGuiCamera.isCapturing()) {
 			return null;
 		}
 		Minecraft minecraft = Minecraft.getInstance();
@@ -2037,8 +2150,8 @@ public final class AreaGuiScreen extends Screen {
 	private void renderFrameSetup(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		g = graphics;
 		boolean captured = AreaGuiCamera.isCapturing();
-		mx = captured ? -1 : mouseX;
-		my = captured ? -1 : mouseY;
+		mx = captured || closing ? -1 : mouseX;
+		my = captured || closing ? -1 : mouseY;
 		long realNow = Util.getMillis();
 		if (lastFrameAt == 0L) {
 			lastFrameAt = realNow - 16L;
@@ -2046,6 +2159,13 @@ public final class AreaGuiScreen extends Screen {
 		float realDt = Math.min(0.1F, Math.max(0.001F, (realNow - lastFrameAt) / 1000F));
 		lastFrameAt = realNow;
 		dt = realDt / LoquatClientConfig.animationSlowdownFactor();
+		if (closing) {
+			closeProgress = Math.min(1F, closeProgress + dt * 1000F / AreaGuiTheme.MOTION_EXIT);
+			exitAmount = GuiDraw.easeInCubic(closeProgress);
+		} else {
+			exitAmount = 0F;
+		}
+		eventsMenuAmount = toggle("events:menu", eventsMenuOpen);
 		animClock += dt * 1000.0;
 		now = Math.round(animClock);
 		updateLeftProgress(now);
@@ -2060,9 +2180,9 @@ public final class AreaGuiScreen extends Screen {
 		defaultEnterAction = null;
 		hoveredCard = null;
 		layerAlpha = 1F;
-		suppressHits = false;
+		suppressHits = closing;
+		eventsAddH = 0F;
 		commandSuggestionAnchorValid = false;
-		commandInputSuggestions.invalidateLayout();
 		clipX0 = 0F;
 		clipY0 = 0F;
 		clipX1 = width;
@@ -2070,6 +2190,12 @@ public final class AreaGuiScreen extends Screen {
 		if (state != null) {
 			syncTransientRefs();
 		}
+		hoveredWorldArea = null;
+		if (state != null && !captured && !AreaGuiCamera.isPanning() && mx >= 0 && my >= 0 &&
+				mx < width && my < height && !isOverUi(mx, my)) {
+			hoveredWorldArea = areaAt(mx, my);
+		}
+		commandInputSuggestions.invalidateLayout();
 	}
 
 	private void syncTransientRefs() {
@@ -2092,11 +2218,18 @@ public final class AreaGuiScreen extends Screen {
 		if (closed) {
 			return;
 		}
-		if (!AreaGuiCamera.isCapturing()) {
+		if (!AreaGuiCamera.isCapturing() && !closing) {
 			lastMouseX = mouseX;
 			lastMouseY = mouseY;
 		}
 		renderFrameSetup(graphics, mouseX, mouseY);
+		if (closing && closeProgress >= 1F) {
+			if (!closeFinishScheduled) {
+				closeFinishScheduled = true;
+				Minecraft.getInstance().execute(this::finishClose);
+			}
+			return;
+		}
 		syncCommandSuggestions();
 		renderRightPanel();
 		if (leftMode != LeftMode.NONE || leftProgress > 0.002F) {
@@ -2104,11 +2237,19 @@ public final class AreaGuiScreen extends Screen {
 		}
 		layerAlpha = 1F;
 		suppressHits = false;
-		renderCommandSuggestions();
-		toasts.render(graphics, font, width, mx, my, now, dt);
+		float exitAlpha = 1F - exitAmount;
+		if (leftMode == LeftMode.EVENTS && leftDrawMode == LeftMode.EVENTS && eventsMenuAmount > 0.002F && exitAlpha > 0.002F) {
+			renderEventsMenu(eventsMenuAmount * exitAlpha);
+		}
+		if (!closing) {
+			renderCommandSuggestions();
+		}
+		toasts.render(graphics, font, width, mx, my, now, dt, exitAlpha);
 		renderCameraHint();
 		syncPreview();
-		drawTooltip();
+		if (!closing) {
+			drawTooltip();
+		}
 	}
 
 	private void renderCameraHint() {
@@ -2116,9 +2257,9 @@ public final class AreaGuiScreen extends Screen {
 			return;
 		}
 		float leftEdge = (leftMode != LeftMode.NONE || leftProgress > 0.002F)
-				? leftX - (1F - leftProgress) * AreaGuiTheme.PANEL_SLIDE + leftW
+				? leftX - ((1F - leftProgress) + exitAmount) * AreaGuiTheme.PANEL_SLIDE + leftW
 				: 0F;
-		float rightEdge = rightW > 0 ? rightX + (1F - introProgress) * AreaGuiTheme.PANEL_SLIDE : width;
+		float rightEdge = rightW > 0 ? rightX + ((1F - introProgress) + exitAmount) * AreaGuiTheme.PANEL_SLIDE : width;
 		float available = rightEdge - leftEdge;
 		if (available <= 24F) {
 			return;
@@ -2137,8 +2278,21 @@ public final class AreaGuiScreen extends Screen {
 		float pillH = 14F;
 		float x = Math.round(centerX - pillW / 2F);
 		float y = Math.round(height - 42F - pillH);
-		GuiDraw.fillRounded(g, x, y, Math.round(pillW), Math.round(pillH), 5F, AreaGuiTheme.PANEL_INSET);
-		g.text(font, text, Math.round(centerX - textWidth / 2F), Math.round(y + 3F), AreaGuiTheme.TEXT_MUTED);
+		float hintAlpha = 1F - exitAmount;
+		GuiDraw.fillRounded(
+				g,
+				x,
+				y,
+				Math.round(pillW),
+				Math.round(pillH),
+				5F,
+				GuiDraw.mulAlpha(AreaGuiTheme.PANEL_INSET, hintAlpha));
+		g.text(
+				font,
+				text,
+				Math.round(centerX - textWidth / 2F),
+				Math.round(y + 3F),
+				GuiDraw.mulAlpha(AreaGuiTheme.TEXT_MUTED, hintAlpha));
 	}
 
 	private void drawTooltip() {
@@ -2252,6 +2406,10 @@ public final class AreaGuiScreen extends Screen {
 
 	private float hover(String id, float x, float y, float w, float h, boolean enabled) {
 		boolean over = enabled && mx >= x && mx < x + w && my >= y && my < y + h && mx >= clipX0 && mx < clipX1 && my >= clipY0 && my < clipY1;
+		return hoverAmount(id, over);
+	}
+
+	private float hoverAmount(String id, boolean over) {
 		float target = over ? 1F : 0F;
 		float current = hoverAmounts.getOrDefault(id, 0F);
 		float next = LoquatClientConfig.reducedMotion ? target : GuiDraw.approach(current, target, 18F, dt);
@@ -2438,6 +2596,70 @@ public final class AreaGuiScreen extends Screen {
 		}
 	}
 
+	private static int dangerSurface(float hover) {
+		return GuiDraw.mix(
+				GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.DANGER, 0.24F),
+				GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.DANGER, 0.38F),
+				hover);
+	}
+
+	private static int dangerSurfaceDisabled() {
+		return GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.DANGER, 0.10F);
+	}
+
+	private static int dangerBadgeSurface(float hover) {
+		return GuiDraw.mix(
+				GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.DANGER, 0.18F),
+				GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.DANGER, 0.28F),
+				hover);
+	}
+
+	private static int dangerBadgeSurfaceDisabled() {
+		return GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.DANGER, 0.14F);
+	}
+
+	private static int dangerForeground() {
+		return GuiDraw.mix(AreaGuiTheme.TEXT, AreaGuiTheme.DANGER, 0.28F);
+	}
+
+	/**
+	 * Paints a background-to-transparent veil over the clipped content whenever more content remains above or below.
+	 * Call while the viewport scissor is still active, before the scrollbar is drawn so the bar stays crisp.
+	 */
+	private void drawScrollFades(float x0, float x1, float top, float bottom, ScrollState st) {
+		float topTarget = st.max > 0.5F && st.offset > 0.5F ? 1F : 0F;
+		float bottomTarget = st.max > 0.5F && st.offset < st.max - 0.5F ? 1F : 0F;
+		if (LoquatClientConfig.reducedMotion) {
+			st.fadeTop = topTarget;
+			st.fadeBottom = bottomTarget;
+		} else {
+			st.fadeTop = GuiDraw.approach(st.fadeTop, topTarget, 18F, dt);
+			st.fadeBottom = GuiDraw.approach(st.fadeBottom, bottomTarget, 18F, dt);
+		}
+		if (st.fadeTop <= 0.002F) {
+			st.fadeTop = 0F;
+		}
+		if (st.fadeBottom <= 0.002F) {
+			st.fadeBottom = 0F;
+		}
+		float viewportH = bottom - top;
+		if (viewportH <= 0F || (st.fadeTop <= 0F && st.fadeBottom <= 0F)) {
+			return;
+		}
+		float fadeH = Math.min(AreaGuiTheme.SCROLL_FADE, viewportH * 0.4F);
+		int base = a(AreaGuiTheme.PANEL);
+		int ix0 = Math.round(x0);
+		int ix1 = Math.round(x1);
+		if (st.fadeTop > 0F) {
+			int solid = GuiDraw.mulAlpha(base, st.fadeTop);
+			g.fillGradient(ix0, Math.round(top), ix1, Math.round(top + fadeH), solid, solid & 0x00FFFFFF);
+		}
+		if (st.fadeBottom > 0F) {
+			int solid = GuiDraw.mulAlpha(base, st.fadeBottom);
+			g.fillGradient(ix0, Math.round(bottom - fadeH), ix1, Math.round(bottom), solid & 0x00FFFFFF, solid);
+		}
+	}
+
 	// ---- Controls --------------------------------------------------------------------------------
 
 	private void drawButton(
@@ -2465,7 +2687,7 @@ public final class AreaGuiScreen extends Screen {
 			if (style == STYLE_PRIMARY) {
 				bg = GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.ACCENT, 0.16F);
 			} else if (style == STYLE_DANGER) {
-				bg = GuiDraw.mix(AreaGuiTheme.CONTROL_DISABLED, AreaGuiTheme.DANGER, 0.10F);
+				bg = dangerSurfaceDisabled();
 			} else {
 				bg = AreaGuiTheme.CONTROL_DISABLED;
 			}
@@ -2478,11 +2700,8 @@ public final class AreaGuiScreen extends Screen {
 			leadColor = AreaGuiTheme.TEXT_ON_ACCENT;
 			trailingColor = GuiDraw.withAlpha(AreaGuiTheme.TEXT_ON_ACCENT, 0.62F);
 		} else if (style == STYLE_DANGER) {
-			bg = GuiDraw.mix(
-					GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.DANGER, 0.24F),
-					GuiDraw.mix(AreaGuiTheme.CONTROL_HOVER, AreaGuiTheme.DANGER, 0.38F),
-					hover);
-			fg = GuiDraw.mix(AreaGuiTheme.TEXT, AreaGuiTheme.DANGER, 0.28F);
+			bg = dangerSurface(hover);
+			fg = dangerForeground();
 			leadColor = AreaGuiTheme.DANGER;
 			trailingColor = AreaGuiTheme.TEXT_SECONDARY;
 		} else {
@@ -2672,9 +2891,10 @@ public final class AreaGuiScreen extends Screen {
 		int pad = AreaGuiTheme.RIGHT_PANEL_PADDING;
 		float cw = rightW - pad * 2F;
 		float intro = introProgress;
-		float rx = rightX + (1F - intro) * AreaGuiTheme.PANEL_SLIDE;
+		float exit = exitAmount;
+		float rx = rightX + ((1F - intro) + exit) * AreaGuiTheme.PANEL_SLIDE;
 		float cx = rx + pad;
-		layerAlpha = intro;
+		layerAlpha = intro * (1F - exit);
 		boolean compact = cw < 220F;
 		float btn = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
 		boolean busy = AreaGuiStore.showsBusy();
@@ -2706,7 +2926,7 @@ public final class AreaGuiScreen extends Screen {
 		}
 		rightH = Math.round(rightPanelHeight);
 		rightY = Math.round((height - rightH) / 2F);
-		GuiDraw.panel(g, rx, rightY, rightW, rightH, AreaGuiTheme.PANEL, AreaGuiTheme.PANEL_RADIUS, intro);
+		GuiDraw.panel(g, rx, rightY, rightW, rightH, AreaGuiTheme.PANEL, AreaGuiTheme.PANEL_RADIUS, intro * (1F - exit));
 		float ctop = rightY + pad;
 		float cbottom = rightY + rightH - pad;
 		float headerY = ctop;
@@ -2836,6 +3056,7 @@ public final class AreaGuiScreen extends Screen {
 				}
 			}
 		}
+		drawScrollFades(cx - 2F, rx + rightW - 4F, listY, listY + listH, listScroll);
 		unclip(listClip);
 		if (state != null) {
 			drawScrollbar(rx + rightW - 7F, listY, listH, listScroll, Math.max(0F, listScroll.max + listH), listH);
@@ -2912,9 +3133,10 @@ public final class AreaGuiScreen extends Screen {
 		}
 		String cardId = "card:" + entry.uuid();
 		boolean focused = entry.uuid().equals(focusedArea);
-		float hover = hover(cardId, x, y, w, h, true);
 		boolean over = mx >= x && mx < x + w && my >= y && my < y + h && mx >= clipX0 && mx < clipX1 && my >= clipY0 && my < clipY1;
-		if (over) {
+		boolean worldOver = entry.uuid().equals(hoveredWorldArea);
+		float hover = hoverAmount(cardId, over || worldOver);
+		if (over || worldOver) {
 			hoveredCard = entry.uuid();
 		}
 		float pressed = press(cardId);
@@ -3009,18 +3231,18 @@ public final class AreaGuiScreen extends Screen {
 		if (leftW <= 0 || leftH <= 0) {
 			return;
 		}
-		float slide = (1F - leftProgress) * AreaGuiTheme.PANEL_SLIDE;
+		float slide = ((1F - leftProgress) + exitAmount) * AreaGuiTheme.PANEL_SLIDE;
 		float lx = leftX - slide;
 		float ly = leftY;
 		float lw = leftW;
 		float lh = leftH;
-		float progress = leftProgress;
+		float progress = leftProgress * (1F - exitAmount);
 		float page = leftPageProgress;
 		float pageShift = (1F - page) * AreaGuiTheme.PANEL_SLIDE * 0.75F * leftPageDir;
 		GuiDraw.panel(g, lx, ly, Math.round(lw), Math.round(lh), AreaGuiTheme.PANEL, AreaGuiTheme.PANEL_RADIUS, progress);
 		layerAlpha = progress;
-		boolean closing = leftMode == LeftMode.NONE;
-		suppressHits = closing;
+		boolean leftClosing = leftMode == LeftMode.NONE;
+		suppressHits = leftClosing;
 		float[] panelClip = clip(lx, ly, lx + lw, ly + lh);
 
 		int pad = AreaGuiTheme.PANEL_PADDING;
@@ -3037,10 +3259,11 @@ public final class AreaGuiScreen extends Screen {
 			case PALETTE -> tr("loquat.gui.header.actions");
 			case FORM -> formKind != null ? tr(formKind.titleKey) : tr("loquat.gui.header.actions");
 			case CONFIRM -> tr("loquat.gui.header.confirm");
-			case COMMANDS -> modalMessageKey != null ? tr("loquat.gui.header.confirm") :
-					(commandsDraft ? tr("loquat.gui.commands.newGroup") :
-							(commandsGroup >= 0 ? tr("loquat.gui.commands.group", commandsGroup + 1) :
-									tr("loquat.gui.action.commands")));
+			case EVENTS -> modalMessageKey != null ? tr("loquat.gui.header.confirm") :
+					(eventsSpawnForm ? tr("loquat.gui.action.spawn") :
+							(commandsDraft ? tr("loquat.gui.commands.newGroup") :
+									(commandsGroup >= 0 ? tr("loquat.gui.commands.group", commandsGroup + 1) :
+											tr("loquat.gui.action.events"))));
 			default -> "";
 		};
 		drawIconButton(
@@ -3049,7 +3272,7 @@ public final class AreaGuiScreen extends Screen {
 				headerY,
 				UiIcon.ARROW_LEFT,
 				List.of(tc("loquat.gui.button.back")),
-				!closing,
+				!leftClosing,
 				false,
 				false,
 				this::goBack);
@@ -3060,7 +3283,7 @@ public final class AreaGuiScreen extends Screen {
 				headerY,
 				UiIcon.CLOSE,
 				List.of(tc("loquat.gui.button.close")),
-				!closing,
+				!leftClosing,
 				false,
 				false,
 				this::closeLeft);
@@ -3073,7 +3296,7 @@ public final class AreaGuiScreen extends Screen {
 		float bodyTop = headerY + btn + 12F;
 
 		// Error banner pinned above the scrollable body.
-		if (errorBanner != null && !closing) {
+		if (errorBanner != null && !leftClosing) {
 			float bannerH = 24F;
 			String msg = errorBanner.getString();
 			box(cx, bodyTop, cw, bannerH, AreaGuiTheme.CARD_RADIUS, AreaGuiTheme.DANGER_SOFT);
@@ -3091,8 +3314,12 @@ public final class AreaGuiScreen extends Screen {
 		}
 
 		// Scrollable body (forms/confirms/details reserve a fixed footer under it).
-		boolean fixedFooter = (mode == LeftMode.FORM || mode == LeftMode.CONFIRM || mode == LeftMode.DETAILS);
-		float footerReserve = AreaGuiTheme.CONTROL_HEIGHT + (mode == LeftMode.DETAILS ? 10F : 24F);
+		boolean eventsList = mode == LeftMode.EVENTS && modalMessageKey == null && !eventsSpawnForm &&
+				!commandsDraft && commandsGroup < 0;
+		boolean fixedFooter = mode == LeftMode.FORM || mode == LeftMode.CONFIRM || mode == LeftMode.DETAILS ||
+				eventsList;
+		float footerReserve = eventsList ? AreaGuiTheme.CONTROL_HEIGHT + 12F :
+				AreaGuiTheme.CONTROL_HEIGHT + (mode == LeftMode.DETAILS ? 10F : 24F);
 		float bodyBottom = fixedFooter ? contentBottom - footerReserve : contentBottom;
 		ScrollState scrollState = scroll("left");
 		float viewportH = bodyBottom - bodyTop;
@@ -3107,11 +3334,10 @@ public final class AreaGuiScreen extends Screen {
 				case PALETTE -> y = renderPaletteBody(bodyCx, cw, y);
 				case FORM -> y = renderFormBody(bodyCx, cw, y);
 				case CONFIRM -> y = renderConfirmBody(bodyCx, cw, y);
-				case COMMANDS -> y = renderCommandsBody(bodyCx, cw, y);
+				case EVENTS -> y = renderEventsBody(bodyCx, cw, y);
 				default -> {
 				}
 			}
-			unclip(bodyClip);
 			float contentHeight = Math.max(0F, y - contentStart);
 			updateScroll(scrollState, contentHeight, viewportH);
 			if (!Float.isNaN(pendingLeftScroll)) {
@@ -3119,14 +3345,18 @@ public final class AreaGuiScreen extends Screen {
 				scrollState.offset = scrollState.target;
 				pendingLeftScroll = Float.NaN;
 			}
+			drawScrollFades(cx - 2F, cx + cw + 2F, bodyTop, bodyBottom, scrollState);
+			unclip(bodyClip);
 			drawScrollbar(lx + lw - 7F, bodyTop, viewportH, scrollState, contentHeight, viewportH);
 		} else {
 			updateScroll(scrollState, 0F, 0F);
 			scrollState.scrollable = false;
+			scrollState.fadeTop = 0F;
+			scrollState.fadeBottom = 0F;
 			if (scrollDrag == scrollState) {
 				scrollDrag = null;
 			}
-			if (fixedFooter) {
+			if (fixedFooter && !eventsList) {
 				beginFormFooter();
 				formSubmitEnabled = false;
 				formSubmitAction = null;
@@ -3135,9 +3365,11 @@ public final class AreaGuiScreen extends Screen {
 
 		if (fixedFooter) {
 			if (mode == LeftMode.DETAILS) {
-				renderDetailsFooter(cx, cw, contentBottom, closing);
+				renderDetailsFooter(cx, cw, contentBottom, leftClosing);
+			} else if (eventsList) {
+				renderEventsAddFooter(cx, cw, contentBottom, leftClosing);
 			} else {
-				renderFormFooter(cx, cw, contentBottom, mode, closing);
+				renderFormFooter(cx, cw, contentBottom, mode, leftClosing);
 			}
 		}
 
@@ -3270,12 +3502,18 @@ public final class AreaGuiScreen extends Screen {
 		String reason = paletteReason(op, 1, busy);
 		boolean enabled = reason == null;
 		float hover = hover(id, x, y, w, h, enabled);
-		int bg = !enabled ? AreaGuiTheme.CARD_DISABLED : GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
+		boolean danger = op == OpKind.DELETE;
+		int bg;
+		if (danger) {
+			bg = enabled ? dangerSurface(hover) : dangerSurfaceDisabled();
+		} else {
+			bg = !enabled ? AreaGuiTheme.CARD_DISABLED : GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
+		}
 		box(x, y, w, h, AreaGuiTheme.CARD_RADIUS, bg);
 		int iconColor;
 		if (!enabled) {
 			iconColor = AreaGuiTheme.TEXT_DISABLED;
-		} else if (op == OpKind.DELETE) {
+		} else if (danger) {
 			iconColor = AreaGuiTheme.DANGER;
 		} else {
 			iconColor = GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.ACCENT, hover);
@@ -3283,11 +3521,17 @@ public final class AreaGuiScreen extends Screen {
 		float badge = 20F;
 		float badgeX = x + (w - badge) / 2F;
 		float badgeY = y + 6F;
-		int badgeBg = !enabled ? AreaGuiTheme.CONTROL_DISABLED : GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, hover);
+		int badgeBg;
+		if (!enabled) {
+			badgeBg = danger ? dangerBadgeSurfaceDisabled() : AreaGuiTheme.CONTROL_DISABLED;
+		} else {
+			badgeBg = danger ? dangerBadgeSurface(hover) : GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, hover);
+		}
 		box(badgeX, badgeY, badge, badge, AreaGuiTheme.CARD_RADIUS, badgeBg);
 		icon(op.icon, badgeX + (badge - 12F) / 2F, badgeY + (badge - 12F) / 2F, iconColor);
 		String label = GuiDraw.truncate(font, tr(op.titleKey), Math.max(0, Math.round(w - 8F)));
-		textCentered(label, x + w / 2F, y + 30F, enabled ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_DISABLED);
+		int labelColor = !enabled ? AreaGuiTheme.TEXT_DISABLED : danger ? dangerForeground() : AreaGuiTheme.TEXT;
+		textCentered(label, x + w / 2F, y + 30F, labelColor);
 		if (isFocused(id) && enabled) {
 			focusRing(x - 1F, y - 1F, w + 2F, h + 2F);
 		}
@@ -3373,13 +3617,7 @@ public final class AreaGuiScreen extends Screen {
 		return switch (op) {
 			case PLACE -> state.programs().isEmpty() ? tr("loquat.gui.reason.noPrograms") : null;
 			case RESTRICTIONS -> count != 1 ? tr("loquat.gui.reason.singleOnly") : null;
-			case COMMANDS -> count != 1 ? tr("loquat.gui.reason.singleOnly") : null;
-			case SPAWN -> {
-				if (count != 1) {
-					yield tr("loquat.gui.reason.singleOnly");
-				}
-				yield state.spawnAvailable() ? null : tr("loquat.gui.reason.spawnUnavailable");
-			}
+			case EVENTS -> count != 1 ? tr("loquat.gui.reason.singleOnly") : null;
 			default -> null;
 		};
 	}
@@ -3390,12 +3628,18 @@ public final class AreaGuiScreen extends Screen {
 		String reason = paletteReason(op, count, busy);
 		boolean enabled = reason == null;
 		float hover = hover(rowId, cx, y, cw, h, enabled);
-		int bg = !enabled ? AreaGuiTheme.CARD_DISABLED : GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
+		boolean danger = op == OpKind.DELETE;
+		int bg;
+		if (danger) {
+			bg = enabled ? dangerSurface(hover) : dangerSurfaceDisabled();
+		} else {
+			bg = !enabled ? AreaGuiTheme.CARD_DISABLED : GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hover);
+		}
 		box(cx, y, cw, h, AreaGuiTheme.CARD_RADIUS, bg);
 		int iconColor;
 		if (!enabled) {
 			iconColor = AreaGuiTheme.TEXT_DISABLED;
-		} else if (op == OpKind.DELETE) {
+		} else if (danger) {
 			iconColor = AreaGuiTheme.DANGER;
 		} else {
 			iconColor = GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.ACCENT, hover);
@@ -3403,11 +3647,17 @@ public final class AreaGuiScreen extends Screen {
 		float badge = 20F;
 		float badgeX = cx + 9F;
 		float badgeY = y + (h - badge) / 2F;
-		int badgeBg = !enabled ? AreaGuiTheme.CONTROL_DISABLED : GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, hover);
+		int badgeBg;
+		if (!enabled) {
+			badgeBg = danger ? dangerBadgeSurfaceDisabled() : AreaGuiTheme.CONTROL_DISABLED;
+		} else {
+			badgeBg = danger ? dangerBadgeSurface(hover) : GuiDraw.mix(AreaGuiTheme.CONTROL, AreaGuiTheme.CONTROL_HOVER, hover);
+		}
 		box(badgeX, badgeY, badge, badge, AreaGuiTheme.CARD_RADIUS, badgeBg);
 		icon(op.icon, badgeX + (badge - 12F) / 2F, badgeY + (badge - 12F) / 2F, iconColor);
 		float textX = cx + 36F;
-		textTrunc(tr(op.titleKey), textX, y + 9F, cw - 44F, enabled ? AreaGuiTheme.TEXT : AreaGuiTheme.TEXT_DISABLED);
+		int titleColor = !enabled ? AreaGuiTheme.TEXT_DISABLED : danger ? dangerForeground() : AreaGuiTheme.TEXT;
+		textTrunc(tr(op.titleKey), textX, y + 9F, cw - 44F, titleColor);
 		String sub = enabled ? tr(op.descKey) : reason;
 		int subColor = enabled ? AreaGuiTheme.TEXT_MUTED : GuiDraw.mix(AreaGuiTheme.TEXT_DISABLED, AreaGuiTheme.WARNING, 0.65F);
 		textTrunc(sub, textX, y + 23F, cw - 44F, subColor);
@@ -3421,9 +3671,9 @@ public final class AreaGuiScreen extends Screen {
 
 	// ---- Forms -----------------------------------------------------------------------------------
 
-	// ---- Commands editor -------------------------------------------------------------------------
+	// ---- Events editor ---------------------------------------------------------------------------
 
-	private void openCommandsPanel() {
+	private void openEventsPanel() {
 		List<UUID> targets = resolveScope();
 		if (targets.size() != 1) {
 			return;
@@ -3434,14 +3684,17 @@ public final class AreaGuiScreen extends Screen {
 		}
 		clearCommandsEditorState();
 		commandsArea = entry.uuid();
-		commandsFilter = CommandsFilter.ALL;
+		eventsFilter = lastEventsFilter;
+		eventsSpawnForm = false;
+		eventsMenuOpen = false;
 		commandsGroup = -1;
 		errorBanner = null;
 		activeInput = null;
 		focusedId = null;
 		resetScroll("left");
-		transitionLeft(LeftMode.COMMANDS);
+		transitionLeft(LeftMode.EVENTS);
 		syncPreview();
+		AreaGuiStore.requestState(true);
 	}
 
 	@Nullable
@@ -3466,7 +3719,9 @@ public final class AreaGuiScreen extends Screen {
 		commandInputSuggestions.reset();
 		commandSuggestionAnchorValid = false;
 		commandsArea = null;
-		commandsFilter = CommandsFilter.ALL;
+		eventsFilter = EventsFilter.ALL;
+		eventsSpawnForm = false;
+		eventsMenuOpen = false;
 		commandsGroup = -1;
 		commandsDraft = false;
 		commandsDraftEnter = true;
@@ -3494,6 +3749,8 @@ public final class AreaGuiScreen extends Screen {
 	private void leaveCommandGroupToList() {
 		commandsGroup = -1;
 		commandsDraft = false;
+		eventsSpawnForm = false;
+		eventsMenuOpen = false;
 		commandsDraftEnter = true;
 		commandsDraftPos = Vec3.ZERO;
 		commandRows.clear();
@@ -3507,7 +3764,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void reloadCommandEditorAfterSave() {
-		if (leftMode != LeftMode.COMMANDS) {
+		if (leftMode != LeftMode.EVENTS) {
 			return;
 		}
 		if (commandsGroup >= 0) {
@@ -3618,7 +3875,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void syncCommandSuggestions() {
-		boolean enabled = leftMode == LeftMode.COMMANDS && leftDrawMode == LeftMode.COMMANDS &&
+		boolean enabled = leftMode == LeftMode.EVENTS && leftDrawMode == LeftMode.EVENTS &&
 				modalMessageKey == null && !AreaGuiStore.isBusy() && !closed &&
 				leftPageProgress >= 1F;
 		commandInputSuggestions.update(activeCommandInput(), enabled);
@@ -3644,7 +3901,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private boolean hasDirtyCommandsInput() {
-		return leftMode == LeftMode.COMMANDS && isCommandsInputDirty();
+		return leftMode == LeftMode.EVENTS && isCommandsInputDirty();
 	}
 
 	private void attemptCommitActiveCommandInput() {
@@ -3825,7 +4082,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void requestCommandLeave(Runnable action) {
-		if (leftMode != LeftMode.COMMANDS) {
+		if (leftMode != LeftMode.EVENTS) {
 			action.run();
 			return;
 		}
@@ -3855,11 +4112,11 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void requestCloseGui() {
-		if (leftMode == LeftMode.COMMANDS && modalMessageKey != null) {
+		if (leftMode == LeftMode.EVENTS && modalMessageKey != null) {
 			dismissModal(false);
 			return;
 		}
-		if (leftMode == LeftMode.COMMANDS) {
+		if (leftMode == LeftMode.EVENTS) {
 			requestCommandLeave(this::closeGui);
 		} else {
 			closeGui();
@@ -3916,7 +4173,7 @@ public final class AreaGuiScreen extends Screen {
 		String id = hot.id;
 		return id.equals("left:back") || id.equals("left:close") || id.equals("right:close") ||
 				id.equals("right:actions") || id.startsWith("card:") || id.startsWith("unselect:") ||
-				id.startsWith("commands:tab:");
+				id.startsWith("events:tab:");
 	}
 
 	private boolean discardActiveRowForHot(Hot hot) {
@@ -3942,11 +4199,52 @@ public final class AreaGuiScreen extends Screen {
 		return true;
 	}
 
-	private void setCommandsFilter(CommandsFilter filter) {
-		if (AreaGuiStore.isBusy() || commandsFilter == filter) {
+	private void setEventsFilter(EventsFilter filter) {
+		if (AreaGuiStore.isBusy() || eventsFilter == filter) {
 			return;
 		}
-		commandsFilter = filter;
+		eventsFilter = filter;
+		lastEventsFilter = filter;
+		eventsMenuOpen = false;
+		activeInput = null;
+		focusedId = null;
+		errorBanner = null;
+		resetScroll("left");
+	}
+
+	private void toggleEventsMenu() {
+		if (AreaGuiStore.isBusy()) {
+			return;
+		}
+		eventsMenuOpen = !eventsMenuOpen;
+		activeInput = null;
+		focusedId = null;
+	}
+
+	private void openEventsAddGroup() {
+		eventsMenuOpen = false;
+		addCommandGroup();
+		resetScroll("left");
+	}
+
+	private void openEventsSpawnForm() {
+		if (AreaGuiStore.isBusy() || state == null || !state.spawnAvailable()) {
+			return;
+		}
+		eventsMenuOpen = false;
+		eventsSpawnForm = true;
+		commandsDraft = false;
+		commandsGroup = -1;
+		commandRows.clear();
+		commandPosError = null;
+		activeInput = null;
+		focusedId = null;
+		errorBanner = null;
+		resetScroll("left");
+	}
+
+	private void leaveEventsSpawnForm() {
+		eventsSpawnForm = false;
 		activeInput = null;
 		focusedId = null;
 		errorBanner = null;
@@ -3963,6 +4261,7 @@ public final class AreaGuiScreen extends Screen {
 			return;
 		}
 		commandsGroup = index;
+		eventsSpawnForm = false;
 		loadCommandGroupInputs(groups.get(index));
 		errorBanner = null;
 		resetScroll("left");
@@ -3978,9 +4277,11 @@ public final class AreaGuiScreen extends Screen {
 			return;
 		}
 		commandsDraft = true;
-		commandsDraftEnter = commandsFilter != CommandsFilter.LEAVE;
+		commandsDraftEnter = true;
 		commandsDraftPos = entry.center();
 		commandsGroup = -1;
+		eventsSpawnForm = false;
+		eventsMenuOpen = false;
 		commandRows.clear();
 		setCommandPosFields(commandsDraftPos);
 		errorBanner = null;
@@ -4215,13 +4516,16 @@ public final class AreaGuiScreen extends Screen {
 		}
 	}
 
-	private float renderCommandsBody(float cx, float cw, float y) {
+	private float renderEventsBody(float cx, float cw, float y) {
 		AreaGuiState.AreaEntry entry = commandsEntry();
 		if (entry == null) {
 			return y;
 		}
 		if (modalMessageKey != null) {
 			return renderCommandsModal(cx, cw, y);
+		}
+		if (eventsSpawnForm) {
+			return renderEventsSpawnForm(entry, cx, cw, y);
 		}
 		if (!commandsDraft && commandsGroup >= 0 && currentCommandGroup() == null) {
 			commandsGroup = -1;
@@ -4230,7 +4534,7 @@ public final class AreaGuiScreen extends Screen {
 			activeInput = null;
 		}
 		if (!commandsDraft && commandsGroup < 0) {
-			return renderCommandGroupsPage(entry, cx, cw, y);
+			return renderEventsListPage(entry, cx, cw, y);
 		}
 		return renderCommandGroupPage(entry, cx, cw, y);
 	}
@@ -4275,16 +4579,17 @@ public final class AreaGuiScreen extends Screen {
 		return y + AreaGuiTheme.CONTROL_HEIGHT;
 	}
 
-	private float renderCommandGroupsPage(AreaGuiState.AreaEntry entry, float cx, float cw, float y) {
+	private float renderEventsListPage(AreaGuiState.AreaEntry entry, float cx, float cw, float y) {
 		boolean busy = AreaGuiStore.showsBusy();
 		List<AreaCommandGroup> groups = entry.commands().groups();
-		CommandsFilter[] filters = CommandsFilter.values();
+		List<AreaGuiState.EventEntry> events = entry.events();
+		EventsFilter[] filters = EventsFilter.values();
 		float gap = 4F;
 		float tabW = (cw - gap * (filters.length - 1)) / filters.length;
 		for (int i = 0; i < filters.length; i++) {
-			CommandsFilter filter = filters[i];
+			EventsFilter filter = filters[i];
 			drawButton(
-					"commands:tab:" + filter.name().toLowerCase(Locale.ROOT),
+					"events:tab:" + filter.name().toLowerCase(Locale.ROOT),
 					cx + i * (tabW + gap),
 					y,
 					tabW,
@@ -4292,65 +4597,272 @@ public final class AreaGuiScreen extends Screen {
 					tr(filter.key),
 					null,
 					null,
-					commandsFilter == filter ? STYLE_PRIMARY : STYLE_SECONDARY,
+					eventsFilter == filter ? STYLE_PRIMARY : STYLE_SECONDARY,
 					!busy,
 					false,
 					null,
-					busy ? null : () -> setCommandsFilter(filter));
+					busy ? null : () -> setEventsFilter(filter));
 		}
 		y += AreaGuiTheme.CONTROL_HEIGHT + 8F;
-		String caption = tr(switch (commandsFilter) {
-			case ALL -> "loquat.gui.commands.allHint";
-			case ENTER -> "loquat.gui.commands.enterHint";
-			case LEAVE -> "loquat.gui.commands.leaveHint";
+		String caption = tr(switch (eventsFilter) {
+			case ALL -> "loquat.gui.events.allHint";
+			case COMMANDS -> "loquat.gui.events.commandsHint";
+			case EVENTS -> "loquat.gui.events.eventsHint";
 		});
 		y = drawWrapped(caption, cx, y, cw, AreaGuiTheme.TEXT_MUTED) + 8F;
-		List<Integer> visible = new ArrayList<>();
-		for (int i = 0; i < groups.size(); i++) {
-			if (commandsFilter.matches(groups.get(i).enter())) {
-				visible.add(i);
+		boolean showGroups = eventsFilter != EventsFilter.EVENTS;
+		boolean showEvents = eventsFilter != EventsFilter.COMMANDS;
+		if (showGroups) {
+			sectionLabel(tr("loquat.gui.commands.groups", groups.size(), groups.size()), cx + 2F, y);
+			y += 14F;
+			if (groups.isEmpty()) {
+				text(tr("loquat.gui.commands.emptyGroups"), cx + 2F, y, AreaGuiTheme.TEXT_MUTED);
+				y += 18F;
+			} else {
+				for (int index = 0; index < groups.size(); index++) {
+					y = drawCommandGroupCard(index, groups.get(index), cx, cw, y, busy);
+					y += 6F;
+				}
 			}
 		}
-		sectionLabel(tr("loquat.gui.commands.groups", visible.size(), groups.size()), cx + 2F, y);
-		y += 14F;
-		if (visible.isEmpty()) {
-			text(
-					tr(groups.isEmpty() ? "loquat.gui.commands.emptyGroups" :
-							"loquat.gui.commands.emptyFiltered"),
-					cx + 2F,
-					y,
-					AreaGuiTheme.TEXT_MUTED);
-			y += 18F;
-		} else {
-			for (int index : visible) {
-				y = drawCommandGroupCard(index, groups.get(index), cx, cw, y, busy);
-				y += 6F;
+		if (showGroups && showEvents) {
+			y += 4F;
+		}
+		if (showEvents) {
+			sectionLabel(tr("loquat.gui.events.events", events.size()), cx + 2F, y);
+			y += 14F;
+			if (events.isEmpty()) {
+				text(tr("loquat.gui.events.emptyEvents"), cx + 2F, y, AreaGuiTheme.TEXT_MUTED);
+				y += 18F;
+			} else {
+				for (int index = 0; index < events.size(); index++) {
+					y = drawEventCard(index, events.get(index), cx, cw, y, busy);
+					y += 6F;
+				}
 			}
 		}
-		boolean defaultEnter = commandsFilter != CommandsFilter.LEAVE;
-		int triggerCount = entry.commands().count(defaultEnter);
-		boolean canAdd = !busy && triggerCount < MAX_GROUPS_PER_TRIGGER;
+		return y + 4F;
+	}
+
+	private void renderEventsAddFooter(float cx, float cw, float contentBottom, boolean closing) {
+		boolean busy = AreaGuiStore.showsBusy();
+		float footerY = contentBottom - AreaGuiTheme.CONTROL_HEIGHT;
+		eventsAddX = cx;
+		eventsAddY = footerY;
+		eventsAddW = cw;
+		eventsAddH = AreaGuiTheme.CONTROL_HEIGHT;
+		String label;
+		UiIcon icon;
+		boolean canAdd;
 		List<Component> tip = null;
+		Runnable action;
+		if (eventsFilter == EventsFilter.COMMANDS) {
+			AreaGuiState.AreaEntry entry = commandsEntry();
+			boolean canAddGroup = entry != null && entry.commands().count(true) < MAX_GROUPS_PER_TRIGGER;
+			label = tr("loquat.gui.events.menu.addGroup");
+			icon = UiIcon.COMMAND;
+			canAdd = canAddGroup;
+			if (!canAddGroup) {
+				tip = List.of(tc("loquat.gui.error.groupLimit", MAX_GROUPS_PER_TRIGGER));
+			}
+			action = this::openEventsAddGroup;
+		} else if (eventsFilter == EventsFilter.EVENTS) {
+			boolean spawnAvailable = state != null && state.spawnAvailable();
+			label = tr("loquat.gui.events.menu.addSpawn");
+			icon = UiIcon.CUBE;
+			canAdd = spawnAvailable;
+			if (!spawnAvailable) {
+				tip = List.of(tc("loquat.gui.reason.spawnUnavailable"));
+			}
+			action = this::openEventsSpawnForm;
+		} else {
+			label = tr("loquat.gui.events.add");
+			icon = UiIcon.PLUS;
+			canAdd = true;
+			action = this::toggleEventsMenu;
+		}
 		if (busy) {
 			tip = List.of(tc("loquat.gui.reason.pending"));
-		} else if (!canAdd) {
-			tip = List.of(tc("loquat.gui.error.groupLimit", MAX_GROUPS_PER_TRIGGER));
 		}
+		boolean clickable = canAdd && !busy && !closing;
 		drawButton(
-				"commands:addGroup",
+				"events:add",
 				cx,
-				y + 2F,
+				footerY,
 				cw,
 				AreaGuiTheme.CONTROL_HEIGHT,
-				tr("loquat.gui.commands.addGroup"),
-				UiIcon.PLUS,
-				triggerCount + "/" + MAX_GROUPS_PER_TRIGGER,
+				label,
+				icon,
+				null,
 				STYLE_PRIMARY,
-				canAdd,
+				clickable,
 				false,
 				tip,
-				busy ? null : this::addCommandGroup);
-		return y + AreaGuiTheme.CONTROL_HEIGHT + 6F;
+				clickable ? action : null);
+	}
+
+	private float drawEventCard(
+			int index,
+			AreaGuiState.EventEntry event,
+			float cx,
+			float cw,
+			float y,
+			boolean busy) {
+		float h = 56F;
+		float btn = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
+		String id = "events:event:" + index;
+		float hov = hover(id, cx, y, cw, h, !busy);
+		int bg = busy ? AreaGuiTheme.CARD_DISABLED :
+				GuiDraw.mix(AreaGuiTheme.CARD, AreaGuiTheme.CARD_HOVER, hov * 0.6F);
+		box(cx, y, cw, h, AreaGuiTheme.CARD_RADIUS, bg);
+		float textX = cx + 10F;
+		float stopX = cx + cw - 6F - btn;
+		String name = eventDisplayName(event.type());
+		textTrunc(
+				name,
+				textX,
+				y + 7F,
+				Math.max(0F, stopX - 6F - textX),
+				busy ? AreaGuiTheme.TEXT_DISABLED : AreaGuiTheme.TEXT);
+		String detail;
+		if (event.spawner() != null) {
+			String difficulty = event.difficulty() == null ? tr("loquat.gui.spawn.defaultDifficulty") :
+					event.difficulty().toString();
+			detail = tr(
+					"loquat.gui.events.spawnSummary",
+					event.spawner().toString(),
+					difficulty,
+					Math.min(event.wave(), event.totalWaves()),
+					event.totalWaves());
+		} else {
+			detail = event.type().toString();
+		}
+		textTrunc(
+				detail,
+				textX,
+				y + 21F,
+				cw - 20F,
+				busy ? AreaGuiTheme.TEXT_DISABLED : AreaGuiTheme.TEXT_SECONDARY);
+		String runtime = tr("loquat.gui.events.elapsed", formatDuration(event.ticksExisted()));
+		if (event.expireTicks() > 0) {
+			int remaining = Math.max(0, event.expireTicks() - event.ticksWithoutPlayers());
+			runtime += " · " + tr("loquat.gui.events.expire", formatDuration(remaining));
+		} else {
+			runtime += " · " + tr("loquat.gui.events.neverExpires");
+		}
+		textTrunc(runtime, textX, y + 35F, cw - 20F, AreaGuiTheme.TEXT_MUTED);
+		drawIconButton(
+				"events:event:stop:" + index,
+				stopX,
+				y + (h - btn) / 2F,
+				UiIcon.CLOSE,
+				List.of(tc("loquat.gui.events.stop")),
+				!busy,
+				false,
+				false,
+				busy ? null : () -> showStopEventModal(event));
+		return y + h;
+	}
+
+	private void showStopEventModal(AreaGuiState.EventEntry event) {
+		if (modalMessageKey != null || AreaGuiStore.isBusy()) {
+			return;
+		}
+		activeInput = null;
+		focusedId = "commands:modal:cancel";
+		modalMessageKey = "loquat.gui.events.stop.warning";
+		modalMessageArgs = new Object[]{eventDisplayName(event.type())};
+		modalDanger = true;
+		modalConfirmLabelKey = "loquat.gui.events.stop";
+		modalConfirmAction = () -> submit(new AreaGuiAction.StopEvent(event.id()));
+		modalCancelAction = null;
+	}
+
+	private static String eventDisplayName(Identifier type) {
+		String key = "loquat".equals(type.getNamespace()) ?
+				"loquat.event_type." + type.getPath() :
+				"loquat.event_type." + type.getNamespace() + "." + type.getPath();
+		return Component.translatableWithFallback(key, type.toString()).getString();
+	}
+
+	private static String formatDuration(int ticks) {
+		int clamped = Math.max(0, ticks);
+		int seconds = clamped / 20;
+		if (seconds >= 60) {
+			return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+		}
+		return String.format(Locale.ROOT, "%.1fs", clamped / 20.0);
+	}
+
+	private void renderEventsMenu(float alpha) {
+		if (eventsAddH <= 0F || leftMode != LeftMode.EVENTS) {
+			return;
+		}
+		boolean busy = AreaGuiStore.showsBusy();
+		boolean spawnAvailable = state != null && state.spawnAvailable();
+		AreaGuiState.AreaEntry entry = commandsEntry();
+		boolean canAddGroup = !busy && entry != null &&
+				entry.commands().count(true) < MAX_GROUPS_PER_TRIGGER;
+		boolean canAddSpawn = !busy && spawnAvailable;
+		float pad = 4F;
+		float rowH = AreaGuiTheme.CONTROL_HEIGHT;
+		float menuW = Math.max(140F, eventsAddW);
+		float menuH = rowH * 2F + pad * 2F + 2F;
+		float x = clamp(eventsAddX, 4F, Math.max(4F, width - 4F - menuW));
+		float y = eventsAddY - menuH - 4F;
+		if (y < 4F) {
+			y = Math.min(height - 4F - menuH, eventsAddY + eventsAddH + 4F);
+		}
+		layerAlpha = alpha;
+		suppressHits = !eventsMenuOpen;
+		elevation(x, y, menuW, menuH, AreaGuiTheme.CARD_RADIUS, 1F);
+		box(x, y, menuW, menuH, AreaGuiTheme.CARD_RADIUS, AreaGuiTheme.PANEL_RAISED);
+		float rowX = x + pad;
+		float rowW = menuW - pad * 2F;
+		float rowY = y + pad;
+		List<Component> groupTip = null;
+		if (busy) {
+			groupTip = List.of(tc("loquat.gui.reason.pending"));
+		} else if (!canAddGroup) {
+			groupTip = List.of(tc("loquat.gui.error.groupLimit", MAX_GROUPS_PER_TRIGGER));
+		}
+		drawButton(
+				"events:menu:group",
+				rowX,
+				rowY,
+				rowW,
+				rowH,
+				tr("loquat.gui.events.menu.addGroup"),
+				UiIcon.COMMAND,
+				null,
+				STYLE_SECONDARY,
+				canAddGroup,
+				false,
+				groupTip,
+				canAddGroup ? this::openEventsAddGroup : null);
+		rowY += rowH + 2F;
+		List<Component> spawnTip = null;
+		if (busy) {
+			spawnTip = List.of(tc("loquat.gui.reason.pending"));
+		} else if (!spawnAvailable) {
+			spawnTip = List.of(tc("loquat.gui.reason.spawnUnavailable"));
+		}
+		drawButton(
+				"events:menu:spawn",
+				rowX,
+				rowY,
+				rowW,
+				rowH,
+				tr("loquat.gui.events.menu.addSpawn"),
+				UiIcon.CUBE,
+				null,
+				STYLE_SECONDARY,
+				canAddSpawn,
+				false,
+				spawnTip,
+				canAddSpawn ? this::openEventsSpawnForm : null);
+		suppressHits = false;
+		layerAlpha = 1F;
 	}
 
 	private float drawCommandGroupCard(
@@ -4709,7 +5221,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private void renderCommandSuggestions() {
-		if (leftMode != LeftMode.COMMANDS || leftDrawMode != LeftMode.COMMANDS || modalMessageKey != null ||
+		if (leftMode != LeftMode.EVENTS || leftDrawMode != LeftMode.EVENTS || modalMessageKey != null ||
 				AreaGuiStore.isBusy() || !commandSuggestionAnchorValid || !commandInputSuggestions.isOpen()) {
 			commandInputSuggestions.invalidateLayout();
 			return;
@@ -4826,7 +5338,6 @@ public final class AreaGuiScreen extends Screen {
 			case TAGS -> renderTagsForm(cx, cw, y);
 			case PLACE -> renderPlaceForm(cx, cw, y);
 			case RESTRICTIONS -> renderRestrictionsForm(cx, cw, y);
-			case SPAWN -> renderSpawnForm(cx, cw, y);
 			default -> y;
 		};
 	}
@@ -5447,64 +5958,125 @@ public final class AreaGuiScreen extends Screen {
 		return y;
 	}
 
-	private float renderSpawnForm(float cx, float cw, float y) {
-		beginFormFooter();
+	private float renderEventsSpawnForm(AreaGuiState.AreaEntry entry, float cx, float cw, float y) {
 		boolean busy = AreaGuiStore.showsBusy();
 		if (state == null) {
 			return y;
 		}
-		AreaGuiState.AreaEntry entry = singleTargetEntry();
 		if (selectedSpawner != null && !state.spawners().contains(selectedSpawner)) {
 			selectedSpawner = null;
 		}
 		if (selectedDifficulty != null && !state.difficulties().contains(selectedDifficulty)) {
 			selectedDifficulty = null;
 		}
-		if (entry == null) {
-			formError = tr("loquat.gui.reason.singleOnly");
-		} else if (!state.spawnAvailable()) {
-			formError = tr("loquat.gui.reason.spawnUnavailable");
-		}
 
 		text(tr("loquat.gui.spawn.spawner"), cx, y, AreaGuiTheme.TEXT_MUTED);
 		y += 12F;
-		if (state.spawners().isEmpty()) {
+		if (!state.spawnAvailable()) {
+			y = drawCallout(tr("loquat.gui.reason.spawnUnavailable"), cx, y, cw, false) + 8F;
+		}
+		if (!state.spawnAvailable() || state.spawners().isEmpty()) {
 			text(tr("loquat.gui.spawn.emptySpawners"), cx, y, AreaGuiTheme.TEXT_MUTED);
 			y += 16F;
 		} else {
 			for (int i = 0; i < state.spawners().size(); i++) {
 				Identifier spawner = state.spawners().get(i);
-				y = drawSelectRow("spawn:spawner:" + i, spawner.toString(), selectedSpawner != null && selectedSpawner.equals(spawner), cx, y, cw, true, () -> selectedSpawner = spawner);
+				y = drawSelectRow(
+						"spawn:spawner:" + i,
+						spawner.toString(),
+						selectedSpawner != null && selectedSpawner.equals(spawner),
+						cx,
+						y,
+						cw,
+						!busy,
+						() -> selectedSpawner = spawner);
 				y += 4F;
 			}
 		}
 		y += 2F;
 		text(tr("loquat.gui.spawn.difficulty"), cx, y, AreaGuiTheme.TEXT_MUTED);
 		y += 12F;
-		y = drawSelectRow("spawn:difficulty:default", tr("loquat.gui.spawn.defaultDifficulty"), selectedDifficulty == null, cx, y, cw, true, () -> selectedDifficulty = null);
+		boolean canSelect = !busy && state.spawnAvailable();
+		y = drawSelectRow(
+				"spawn:difficulty:default",
+				tr("loquat.gui.spawn.defaultDifficulty"),
+				selectedDifficulty == null,
+				cx,
+				y,
+				cw,
+				canSelect,
+				() -> selectedDifficulty = null);
 		y += 4F;
 		for (int i = 0; i < state.difficulties().size(); i++) {
 			Identifier difficulty = state.difficulties().get(i);
-			y = drawSelectRow("spawn:difficulty:" + i, difficulty.toString(), selectedDifficulty != null && selectedDifficulty.equals(difficulty), cx, y, cw, true, () -> selectedDifficulty = difficulty);
+			y = drawSelectRow(
+					"spawn:difficulty:" + i,
+					difficulty.toString(),
+					selectedDifficulty != null && selectedDifficulty.equals(difficulty),
+					cx,
+					y,
+					cw,
+					canSelect,
+					() -> selectedDifficulty = difficulty);
 			y += 4F;
 		}
-		y += 4F;
+		y += 6F;
+		String reason = null;
+		if (!state.spawnAvailable()) {
+			reason = tr("loquat.gui.reason.spawnUnavailable");
+		} else if (selectedSpawner == null) {
+			reason = tr("loquat.gui.reason.selectSpawner");
+		}
+		if (reason != null) {
+			textTrunc(reason, cx + 2F, y, cw - 4F, AreaGuiTheme.TEXT_MUTED);
+			y += 14F;
+		}
+		boolean canNext = !busy && reason == null;
+		List<Component> tip = null;
+		if (busy) {
+			tip = List.of(tc("loquat.gui.reason.pending"));
+		} else if (reason != null) {
+			tip = List.of(Component.literal(reason));
+		}
+		drawButton(
+				"events:spawn:next",
+				cx,
+				y + 2F,
+				cw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr("loquat.gui.button.next"),
+				null,
+				null,
+				STYLE_PRIMARY,
+				canNext,
+				false,
+				tip,
+				canNext ? this::showSpawnConfirmModal : null);
+		return y + 2F + AreaGuiTheme.CONTROL_HEIGHT + 6F;
+	}
 
-		formSubmitLabel = "loquat.gui.button.next";
-		if (formError == null) {
-			if (!state.spawnAvailable()) {
-				formError = tr("loquat.gui.reason.spawnUnavailable");
-			} else if (selectedSpawner == null) {
-				formStatus = tr("loquat.gui.reason.selectSpawner");
-				formStatusDanger = false;
+	private void showSpawnConfirmModal() {
+		if (modalMessageKey != null || AreaGuiStore.isBusy() || state == null || commandsArea == null) {
+			return;
+		}
+		if (!state.spawnAvailable() || selectedSpawner == null) {
+			return;
+		}
+		activeInput = null;
+		focusedId = "commands:modal:cancel";
+		String difficulty = selectedDifficulty == null ? tr("loquat.gui.spawn.defaultDifficulty") :
+				selectedDifficulty.toString();
+		modalMessageKey = "loquat.gui.events.spawnConfirm";
+		modalMessageArgs = new Object[]{selectedSpawner.toString(), difficulty};
+		modalDanger = false;
+		modalConfirmLabelKey = "loquat.gui.button.confirm";
+		modalConfirmAction = () -> {
+			if (commandsArea == null || selectedSpawner == null) {
+				return;
 			}
-		}
-		if (formError == null && selectedSpawner != null) {
-			formSubmitAction = () -> openConfirmFromForm(OpKind.SPAWN);
-		}
-		formSubmitEnabled = formError == null && !busy && selectedSpawner != null;
-		finishFormFooter();
-		return y;
+			submit(new AreaGuiAction.Spawn(commandsArea, selectedSpawner, selectedDifficulty));
+		};
+		modalCancelAction = null;
 	}
 
 	// ---- Confirm body ----------------------------------------------------------------------------
@@ -5553,18 +6125,6 @@ public final class AreaGuiScreen extends Screen {
 			} else {
 				y = drawWrapped(tr("loquat.gui.form.program", selectedProgram.toString()), cx, y, cw, AreaGuiTheme.TEXT) + 6F;
 			}
-		} else if (op == OpKind.SPAWN) {
-			if (targets.size() != 1) {
-				validation = tr("loquat.gui.reason.singleOnly");
-			} else if (!state.spawnAvailable()) {
-				validation = tr("loquat.gui.reason.spawnUnavailable");
-			} else if (selectedSpawner == null) {
-				validation = tr("loquat.gui.reason.selectSpawner");
-			} else {
-				y = drawWrapped(tr("loquat.gui.form.spawner", selectedSpawner.toString()), cx, y, cw, AreaGuiTheme.TEXT) + 4F;
-				String difficultyText = selectedDifficulty == null ? tr("loquat.gui.spawn.defaultDifficulty") : selectedDifficulty.toString();
-				y = drawWrapped(tr("loquat.gui.form.difficulty", difficultyText), cx, y, cw, AreaGuiTheme.TEXT) + 6F;
-			}
 		}
 		if (validation == null && targets.isEmpty()) {
 			validation = tr("loquat.gui.reason.noSelection");
@@ -5593,10 +6153,8 @@ public final class AreaGuiScreen extends Screen {
 		return switch (op) {
 			case DELETE -> "loquat.gui.confirm.delete.warning";
 			case EMPTY -> "loquat.gui.confirm.empty.warning";
-			case CLEAR_EVENTS -> "loquat.gui.confirm.clearEvents.warning";
 			case CLEAR_RESTRICTIONS -> "loquat.gui.confirm.clearRestrictions.warning";
 			case PLACE -> "loquat.gui.confirm.place.warning";
-			case SPAWN -> "loquat.gui.confirm.spawn.warning";
 			default -> "loquat.gui.confirm.generic.warning";
 		};
 	}

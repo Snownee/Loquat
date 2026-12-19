@@ -11,6 +11,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import snownee.loquat.core.area.AreaCommandConfig;
 
 /**
@@ -92,7 +93,8 @@ public record AreaGuiState(
 			int globalRestrictions,
 			Map<String, Integer> playerRestrictions,
 			boolean hasAttachedData,
-			AreaCommandConfig commands
+			AreaCommandConfig commands,
+			List<EventEntry> events
 	) {
 		public static final StreamCodec<RegistryFriendlyByteBuf, AreaEntry> STREAM_CODEC = new StreamCodec<>() {
 			@Override
@@ -113,6 +115,10 @@ public record AreaGuiState(
 				Map<String, Integer> playerRestrictions = AreaGuiCodecs.decodePlayerRestrictions(buf);
 				boolean hasAttachedData = ByteBufCodecs.BOOL.decode(buf);
 				AreaCommandConfig commands = AreaCommandConfig.STREAM_CODEC.decode(buf);
+				List<EventEntry> events = List.copyOf(AreaGuiCodecs.decodeList(
+						buf,
+						AreaGuiCodecs.MAX_EVENTS,
+						EventEntry.STREAM_CODEC));
 				return new AreaEntry(
 						uuid,
 						selected,
@@ -123,7 +129,8 @@ public record AreaGuiState(
 						globalRestrictions,
 						playerRestrictions,
 						hasAttachedData,
-						commands);
+						commands,
+						events);
 			}
 
 			@Override
@@ -138,6 +145,7 @@ public record AreaGuiState(
 				AreaGuiCodecs.encodePlayerRestrictions(buf, entry.playerRestrictions());
 				ByteBufCodecs.BOOL.encode(buf, entry.hasAttachedData());
 				AreaCommandConfig.STREAM_CODEC.encode(buf, entry.commands());
+				AreaGuiCodecs.encodeList(buf, entry.events(), AreaGuiCodecs.MAX_EVENTS, EventEntry.STREAM_CODEC);
 			}
 		};
 
@@ -168,5 +176,65 @@ public record AreaGuiState(
 		public String shortId() {
 			return uuid.toString().substring(0, 8);
 		}
+	}
+
+	public record EventEntry(
+			UUID id,
+			Identifier type,
+			int ticksExisted,
+			int expireTicks,
+			int ticksWithoutPlayers,
+			@Nullable Identifier spawner,
+			@Nullable Identifier difficulty,
+			int wave,
+			int totalWaves
+	) {
+		public static final StreamCodec<RegistryFriendlyByteBuf, EventEntry> STREAM_CODEC = new StreamCodec<>() {
+			@Override
+			public EventEntry decode(RegistryFriendlyByteBuf buf) {
+				UUID id = AreaGuiCodecs.UUID_CODEC.decode(buf);
+				Identifier type = AreaGuiCodecs.IDENTIFIER_CODEC.decode(buf);
+				int ticksExisted = ByteBufCodecs.VAR_INT.decode(buf);
+				int expireTicks = ByteBufCodecs.VAR_INT.decode(buf);
+				int ticksWithoutPlayers = ByteBufCodecs.VAR_INT.decode(buf);
+				Identifier spawner = null;
+				Identifier difficulty = null;
+				int wave = 0;
+				int totalWaves = 0;
+				if (ByteBufCodecs.BOOL.decode(buf)) {
+					spawner = AreaGuiCodecs.IDENTIFIER_CODEC.decode(buf);
+					difficulty = AreaGuiCodecs.IDENTIFIER_CODEC.decode(buf);
+					wave = ByteBufCodecs.VAR_INT.decode(buf);
+					totalWaves = ByteBufCodecs.VAR_INT.decode(buf);
+				}
+				return new EventEntry(
+						id,
+						type,
+						ticksExisted,
+						expireTicks,
+						ticksWithoutPlayers,
+						spawner,
+						difficulty,
+						wave,
+						totalWaves);
+			}
+
+			@Override
+			public void encode(RegistryFriendlyByteBuf buf, EventEntry entry) {
+				AreaGuiCodecs.UUID_CODEC.encode(buf, entry.id());
+				AreaGuiCodecs.IDENTIFIER_CODEC.encode(buf, entry.type());
+				ByteBufCodecs.VAR_INT.encode(buf, entry.ticksExisted());
+				ByteBufCodecs.VAR_INT.encode(buf, entry.expireTicks());
+				ByteBufCodecs.VAR_INT.encode(buf, entry.ticksWithoutPlayers());
+				boolean spawn = entry.spawner() != null;
+				ByteBufCodecs.BOOL.encode(buf, spawn);
+				if (spawn) {
+					AreaGuiCodecs.IDENTIFIER_CODEC.encode(buf, entry.spawner());
+					AreaGuiCodecs.IDENTIFIER_CODEC.encode(buf, entry.difficulty());
+					ByteBufCodecs.VAR_INT.encode(buf, entry.wave());
+					ByteBufCodecs.VAR_INT.encode(buf, entry.totalWaves());
+				}
+			}
+		};
 	}
 }

@@ -1,5 +1,6 @@
 package snownee.loquat.core;
 
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import com.mojang.serialization.Codec;
@@ -23,6 +24,8 @@ public abstract class AreaEvent {
 	public static final int DEFAULT_EXPIRE_TICKS = 5 * 60 * 20;
 	private static final Codec<AreaEvent.Type<?>> TYPE_CODEC = Codec.lazyInitialized(() -> LoquatRegistries.AREA_EVENT.byNameCodec());
 
+	@Getter
+	private final UUID id = UUID.randomUUID();
 	public int ticksExisted;
 	@Getter
 	@Setter
@@ -152,6 +155,7 @@ public abstract class AreaEvent {
 		FINISHED,
 		EXPIRED,
 		CLEARED,
+		STOPPED,
 		AREA_REMOVED,
 		ERROR
 	}
