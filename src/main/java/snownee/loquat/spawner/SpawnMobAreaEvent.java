@@ -1,13 +1,17 @@
 package snownee.loquat.spawner;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.Lists;
 import com.google.common.math.LongMath;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import lombok.Getter;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
@@ -27,7 +31,9 @@ public class SpawnMobAreaEvent extends AreaEvent {
 	@Getter
 	private final Spawner spawner;
 	private final Difficulty difficulty;
+	@Getter
 	private final ResourceLocation difficultyId;
+	@Getter
 	private int lastWave;
 	private final List<ActiveWave> waves = Lists.newArrayList();
 
@@ -116,34 +122,41 @@ public class SpawnMobAreaEvent extends AreaEvent {
 	}
 
 	public static class Type extends AreaEvent.Type<SpawnMobAreaEvent> {
-		@Override
-		public SpawnMobAreaEvent deserialize(Area area, CompoundTag data) {
-			ResourceLocation spawnerId = ResourceLocation.parse(data.getString("Spawner"));
-			ResourceLocation difficultyId = ResourceLocation.parse(data.getString("Difficulty"));
-			SpawnMobAreaEvent event = new SpawnMobAreaEvent(
-					area,
-					LycheeCompat.SPAWNERS.get(spawnerId),
-					spawnerId,
-					LycheeCompat.DIFFICULTIES.get(difficultyId),
-					difficultyId);
-			event.lastWave = data.getInt("LastWave");
-			event.hasTimeout = data.getBoolean("HasTimeout");
-			if (event.hasTimeout) {
-				event.timeoutInTicks = data.getLong("TimeoutInTicks");
-			}
-			return event;
+		private record Data(
+				ResourceLocation spawnerId,
+				ResourceLocation difficultyId,
+				int lastWave,
+				boolean hasTimeout,
+				Optional<Long> timeoutInTicks) {
+			private static final MapCodec<Data> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+					ResourceLocation.CODEC.fieldOf("Spawner").forGetter(Data::spawnerId),
+					ResourceLocation.CODEC.fieldOf("Difficulty").forGetter(Data::difficultyId),
+					Codec.INT.fieldOf("LastWave").orElse(0).forGetter(Data::lastWave),
+					Codec.BOOL.fieldOf("HasTimeout").orElse(false).forGetter(Data::hasTimeout),
+					Codec.LONG.optionalFieldOf("TimeoutInTicks").forGetter(Data::timeoutInTicks)
+			).apply(instance, Data::new));
 		}
 
 		@Override
-		public CompoundTag serialize(CompoundTag data, SpawnMobAreaEvent event) {
-			data.putString("Spawner", event.spawnerId.toString());
-			data.putString("Difficulty", event.difficultyId.toString());
-			data.putInt("LastWave", event.lastWave);
-			data.putBoolean("HasTimeout", event.hasTimeout);
-			if (event.hasTimeout) {
-				data.putLong("TimeoutInTicks", event.timeoutInTicks);
-			}
-			return data;
+		public MapCodec<SpawnMobAreaEvent> codec(Area area) {
+			return Data.MAP_CODEC.flatXmap(data -> {
+				Spawner spawner = LycheeCompat.SPAWNERS.get(data.spawnerId());
+				if (spawner == null) {
+					return DataResult.error(() -> "Spawner not found: " + data.spawnerId());
+				}
+				Difficulty difficulty = LycheeCompat.DIFFICULTIES.get(data.difficultyId());
+				if (difficulty == null) {
+					return DataResult.error(() -> "Difficulty not found: " + data.difficultyId());
+				}
+				SpawnMobAreaEvent event = new SpawnMobAreaEvent(area, spawner, data.spawnerId(), difficulty, data.difficultyId());
+				event.lastWave = data.lastWave();
+				event.hasTimeout = data.hasTimeout();
+				event.timeoutInTicks = data.hasTimeout() ? data.timeoutInTicks().orElse(0L) : 0L;
+				return DataResult.success(event);
+			}, event -> {
+				Optional<Long> timeout = event.hasTimeout ? Optional.of(event.timeoutInTicks) : Optional.empty();
+				return DataResult.success(new Data(event.spawnerId, event.difficultyId, event.lastWave, event.hasTimeout, timeout));
+			});
 		}
 	}
 }

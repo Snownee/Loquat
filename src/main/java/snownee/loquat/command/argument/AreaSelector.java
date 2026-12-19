@@ -87,7 +87,6 @@ public record AreaSelector(
 				selectionManager = SelectionManager.of(player);
 			} else {
 				//TODO: implement this
-				selectionManager = null;
 				return List.of();
 			}
 			addAreas(list, selectionManager.getSelectedAreas(source.getLevel()), predicate);

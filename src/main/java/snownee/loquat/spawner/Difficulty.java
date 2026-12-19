@@ -1,7 +1,10 @@
 package snownee.loquat.spawner;
 
 import java.lang.reflect.Type;
+import java.util.Objects;
 import java.util.function.ToIntFunction;
+
+import org.jetbrains.annotations.Nullable;
 
 import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonDeserializer;
@@ -18,11 +21,13 @@ import snownee.loquat.util.LoquatUtil;
 public class Difficulty {
 	public static final ResourceLocation DEFAULT_ID = ResourceLocation.withDefaultNamespace("default");
 
+	@Nullable
 	public Provider provider;
-	public DifficultyLevel[] levels;
+	public DifficultyLevel @Nullable [] levels;
 
 	public DifficultyLevel getLevel(ServerLevel world) {
-		int level = provider.applyAsInt(world);
+		int level = Objects.requireNonNull(provider, "Difficulty provider is missing").applyAsInt(world);
+		DifficultyLevel[] levels = Objects.requireNonNull(this.levels, "Difficulty levels are missing");
 		return levels[Mth.clamp(level, 1, levels.length) - 1];
 	}
 
@@ -44,7 +49,7 @@ public class Difficulty {
 
 		public LivingEntity apply(LivingEntity entity) {
 			float hpRatio = entity.getHealth() / entity.getMaxHealth();
-			entity.getAttribute(Attributes.MAX_HEALTH).setBaseValue(entity.getMaxHealth() * hp);
+			Objects.requireNonNull(entity.getAttribute(Attributes.MAX_HEALTH)).setBaseValue(entity.getMaxHealth() * hp);
 			entity.setHealth(entity.getMaxHealth() * hpRatio);
 			return entity;
 		}

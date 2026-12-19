@@ -1,24 +1,25 @@
 package snownee.loquat.util;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.AABB;
+import snownee.loquat.client.render.WorldRenderer;
 
 public interface RenderUtil {
 
 	static void renderLineBox(
-			PoseStack poseStack,
-			MultiBufferSource bufferSource,
 			AABB box,
 			float red,
 			float green,
 			float blue,
 			float alpha) {
-		VertexConsumer consumer = bufferSource.getBuffer(RenderType.lines());
-		LevelRenderer.renderLineBox(poseStack, consumer, box, red, green, blue, alpha);
+		int color = ColorUtil.argb(
+				(int) (alpha * 255),
+				(int) (red * 255),
+				(int) (green * 255),
+				(int) (blue * 255));
+		renderLineBox(box, color);
+	}
+
+	static void renderLineBox(AABB box, int color) {
+		WorldRenderer.lineBox(box, color);
 	}
 }

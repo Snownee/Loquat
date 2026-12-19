@@ -1,9 +1,10 @@
 package snownee.loquat.network;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -15,15 +16,13 @@ import snownee.kiwi.network.KiwiPacket;
 import snownee.kiwi.network.PayloadContext;
 import snownee.kiwi.network.PlayPacketHandler;
 import snownee.loquat.Loquat;
-import snownee.loquat.LoquatRegistries;
 import snownee.loquat.client.ClientHooks;
 import snownee.loquat.client.LoquatClient;
-import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.Area;
 
 @KiwiPacket
-public record SSyncRestrictionPacket(CompoundTag data) implements CustomPacketPayload {
+public record SSyncRestrictionPacket(List<Rule> rules) implements CustomPacketPayload {
 	public static final Type<SSyncRestrictionPacket> TYPE = new Type<>(Loquat.id("sync_restriction"));
 
 	@Override
@@ -33,23 +32,24 @@ public record SSyncRestrictionPacket(CompoundTag data) implements CustomPacketPa
 
 	public static void sync(ServerPlayer player) {
 		var manager = RestrictInstance.of(player);
-		ListTag listTag = new ListTag();
-		manager.forEachRules((area, flags) -> {
-			CompoundTag areaTag = new CompoundTag();
-			areaTag.putString("Type", LoquatRegistries.AREA.getKey(area.getType()).toString());
-			((Area.Type) area.getType()).serialize(areaTag, area);
-			areaTag.putInt("Flags", flags);
-			listTag.add(areaTag);
-		});
-		var tag = new CompoundTag();
-		tag.put("0", listTag);
-		KPacketSender.send(new SSyncRestrictionPacket(tag), player);
+		List<Rule> rules = new ArrayList<>();
+		manager.forEachRules((area, flags) -> rules.add(new Rule(area, flags)));
+		KPacketSender.send(new SSyncRestrictionPacket(rules), player);
+	}
+
+	public record Rule(Area area, int flags) {
+		public static final StreamCodec<RegistryFriendlyByteBuf, Rule> STREAM_CODEC = StreamCodec.composite(
+				Area.STREAM_CODEC,
+				Rule::area,
+				ByteBufCodecs.VAR_INT,
+				Rule::flags,
+				Rule::new);
 	}
 
 	public static class Handler implements PlayPacketHandler<SSyncRestrictionPacket> {
 		public static final StreamCodec<RegistryFriendlyByteBuf, SSyncRestrictionPacket> STREAM_CODEC = StreamCodec.composite(
-				ByteBufCodecs.COMPOUND_TAG,
-				SSyncRestrictionPacket::data,
+				Rule.STREAM_CODEC.apply(ByteBufCodecs.list()),
+				SSyncRestrictionPacket::rules,
 				SSyncRestrictionPacket::new);
 
 		@Override
@@ -63,14 +63,13 @@ public record SSyncRestrictionPacket(CompoundTag data) implements CustomPacketPa
 			if (player == null) {
 				return;
 			}
-			CompoundTag tag = packet.data();
 			context.execute(() -> {
 				var manager = LoquatClient.get().restrictionOf(player);
 				manager.resetForClient();
-				Object2IntMap<Area> rules = manager.getRules();
-				AreaManager.loadAreas(tag.getList("0", Tag.TAG_COMPOUND), (area, areaTag) -> {
-					rules.put(area, areaTag.getInt("Flags"));
-				});
+				Object2IntMap<Area> rules = Objects.requireNonNull(manager.getRules());
+				for (Rule rule : packet.rules()) {
+					rules.put(rule.area(), rule.flags());
+				}
 			});
 		}
 	}

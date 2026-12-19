@@ -56,7 +56,7 @@ final class AreaSpatialIndex<T> {
 			for (int z = minZ; z <= maxZ; z++) {
 				long key = ChunkPos.asLong(x, z);
 				Region<T> region = regions.get(key);
-				if (region != null && region.items.remove(item)) {
+				if (region.items.remove(item)) {
 					if (region.items.isEmpty()) {
 						regions.remove(key);
 					} else {
@@ -80,10 +80,11 @@ final class AreaSpatialIndex<T> {
 		int maxZ = regionCoord(aabb.maxZ);
 		for (int x = minX; x <= maxX; x++) {
 			for (int z = minZ; z <= maxZ; z++) {
-				Region<T> region = regions.get(ChunkPos.asLong(x, z));
-				if (region == null) {
+				long key = ChunkPos.asLong(x, z);
+				if (!regions.containsKey(key)) {
 					continue;
 				}
+				Region<T> region = regions.get(key);
 				if (region.dirty || region.root == null) {
 					rebuild(region);
 				}

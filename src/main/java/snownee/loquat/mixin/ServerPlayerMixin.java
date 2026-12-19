@@ -28,8 +28,10 @@ public class ServerPlayerMixin implements LoquatServerPlayer {
 	@Unique
 	private final PlayerAreaTracker loquat$areaTracker = new PlayerAreaTracker();
 	@Unique
+	@Nullable
 	private RestrictInstance loquat$restriction;
 	@Unique
+	@Nullable
 	private Vec3 loquat$lastGoodPos;
 
 

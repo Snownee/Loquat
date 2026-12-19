@@ -25,6 +25,8 @@ public class LoquatCommand {
 			"loquat.command.tooManySelections"));
 	public static final SimpleCommandExceptionType AREA_MUST_BE_BOX = new SimpleCommandExceptionType(Component.translatable(
 			"loquat.command.areaMustBeBox"));
+	public static final SimpleCommandExceptionType INVALID_AREA = new SimpleCommandExceptionType(Component.translatable(
+			"loquat.command.invalidArea"));
 	public static final SuggestionProvider<CommandSourceStack> SUGGEST_ADD_ZONE = SuggestionProviders.register(
 			Loquat.id("add_zone"),
 			(ctx, builder) -> {
@@ -53,10 +55,12 @@ public class LoquatCommand {
 				.then(ZoneCommand.register())
 				.then(ReplaceCommand.register())
 				.then(TagCommand.register())
+				.then(ColorCommand.register())
 				.then(EmptyCommand.register())
 				.then(PlaceCommand.register())
 				.then(RestrictCommand.register())
-				.then(ClearCommand.register());
+				.then(ClearCommand.register())
+				.then(EffectCommand.register());
 		if (Loquat.hasLychee) {
 			builder.then(SpawnCommand.register());
 		} else {

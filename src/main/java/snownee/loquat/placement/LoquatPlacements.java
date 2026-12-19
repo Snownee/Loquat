@@ -19,7 +19,7 @@ public class LoquatPlacements {
 	// Worldgen reads this list while KubeJS scripts may reload and register a new placer on another thread.
 	public static final List<Pair<ResourceLocation, LoquatPlacer>> PLACERS = new CopyOnWriteArrayList<>();
 	public static final TicketType<ChunkPos> TICKET_TYPE = TicketType.create(Loquat.ID, Comparator.comparingLong(ChunkPos::toLong));
-	private static final ThreadLocal<TicketRange> HELD_TICKETS = new ThreadLocal<>();
+	private static final ThreadLocal<@Nullable TicketRange> HELD_TICKETS = new ThreadLocal<>();
 
 	@Nullable
 	public static LoquatPlacer getPlacerFor(ResourceLocation structureId) {

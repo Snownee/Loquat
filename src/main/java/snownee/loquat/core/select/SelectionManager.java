@@ -2,10 +2,12 @@ package snownee.loquat.core.select;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import com.google.common.collect.Lists;
+import com.google.common.collect.Sets;
 
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
@@ -34,13 +36,13 @@ public class SelectionManager {
 	@Getter
 	private final List<PosSelection> selections;
 	@Getter
-	private final List<UUID> selectedAreas;
+	private final Set<UUID> selectedAreas;
 	@Getter
 	private boolean lastOneIncomplete;
 
 	public SelectionManager(boolean isClientSide) {
 		selections = isClientSide ? Collections.synchronizedList(Lists.newArrayList()) : Lists.newArrayList();
-		selectedAreas = isClientSide ? Collections.synchronizedList(Lists.newArrayList()) : Lists.newArrayList();
+		selectedAreas = isClientSide ? Collections.synchronizedSet(Sets.newLinkedHashSet()) : Sets.newLinkedHashSet();
 	}
 
 	public static SelectionManager of(Player player) {

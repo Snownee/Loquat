@@ -3,6 +3,8 @@ package snownee.loquat.util;
 import java.math.BigDecimal;
 import java.util.Objects;
 
+import org.jetbrains.annotations.Nullable;
+
 // Modified from: https://github.com/silentsoft/csscolor4j/blob/main/src/main/java/org/silentsoft/csscolor4j/Color.java
 public class Color {
 
@@ -21,7 +23,7 @@ public class Color {
 
 	private double opacity;
 
-	private String hex;
+	private String hex = "";
 
 	private Color() {
 
@@ -355,7 +357,7 @@ public class Color {
 	}
 
 	@Override
-	public boolean equals(Object o) {
+	public boolean equals(@Nullable Object o) {
 		if (this == o) {
 			return true;
 		}

@@ -1,5 +1,7 @@
 package snownee.loquat.mixin;
 
+import java.util.Objects;
+
 import org.slf4j.Logger;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -41,7 +43,7 @@ public class CommandsMixin {
 			mutableComponent2.append("\n\n")
 					.append(stackTraceElements[j].getMethodName())
 					.append("\n ")
-					.append(stackTraceElements[j].getFileName())
+					.append(Objects.toString(stackTraceElements[j].getFileName()))
 					.append(":")
 					.append(String.valueOf(stackTraceElements[j].getLineNumber()));
 		}

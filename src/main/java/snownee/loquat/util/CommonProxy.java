@@ -41,8 +41,10 @@ import snownee.loquat.PlaceProgramTypes;
 import snownee.loquat.client.LoquatClient;
 import snownee.loquat.command.LoquatCommand;
 import snownee.loquat.command.argument.AreaArgument;
+import snownee.loquat.core.AreaEvent;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.Area;
+import snownee.loquat.core.command.AreaCommandRunner;
 import snownee.loquat.core.select.SelectionManager;
 import snownee.loquat.spawner.LycheeCompat;
 
@@ -62,6 +64,14 @@ public class CommonProxy {
 			listeners -> (player, area) -> {
 				for (LoquatEvents.PlayerLeaveArea listener : listeners) {
 					listener.leaveArea(player, area);
+				}
+			});
+
+	public static final KEvent<LoquatEvents.AreaEventExpired> AREA_EVENT_EXPIRED = KEvent.createArrayBacked(
+			LoquatEvents.AreaEventExpired.class,
+			listeners -> (level, event) -> {
+				for (LoquatEvents.AreaEventExpired listener : listeners) {
+					listener.expired(level, event);
 				}
 			});
 
@@ -98,12 +108,20 @@ public class CommonProxy {
 		PLAYER_LEAVE_AREA.invoker().leaveArea(player, area);
 	}
 
+	public static void postAreaEventExpired(ServerLevel level, AreaEvent event) {
+		AREA_EVENT_EXPIRED.invoker().expired(level, event);
+	}
+
 	public static void registerPlayerEnterAreaListener(LoquatEvents.PlayerEnterArea listener) {
 		PLAYER_ENTER_AREA.register(listener);
 	}
 
 	public static void registerPlayerLeaveAreaListener(LoquatEvents.PlayerLeaveArea listener) {
 		PLAYER_LEAVE_AREA.register(listener);
+	}
+
+	public static void registerAreaEventExpiredListener(LoquatEvents.AreaEventExpired listener) {
+		AREA_EVENT_EXPIRED.register(listener);
 	}
 
 	public static void notifyRestriction(Player entity, RestrictInstance.RestrictBehavior value) {
@@ -114,6 +132,7 @@ public class CommonProxy {
 
 	public CommonProxy(IEventBus modEventBus) {
 		Loquat.init();
+		AreaCommandRunner.register();
 		if (Loquat.hasLychee) {
 			LycheeCompat.init(modEventBus);
 		}

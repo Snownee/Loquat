@@ -9,6 +9,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import snownee.loquat.core.area.Area;
+import snownee.loquat.core.area.AreaCommandGroup;
 import snownee.loquat.core.area.Zone;
 
 public interface TransformUtil {
@@ -43,11 +44,16 @@ public interface TransformUtil {
 		Area newArea = area.transform(settings, offset);
 		newArea.getTags().addAll(area.getTags());
 		area.getZones().forEach((key, value) -> newArea.getZones().put(key, transform(settings, offset, value)));
+		area.getCommandGroups().forEach(group -> newArea.getCommandGroups().add(transform(settings, offset, group)));
 		if (area.getAttachedData() != null) {
 			newArea.setAttachedData(area.getAttachedData().copy());
 		}
 		newArea.setUuid(UUID.randomUUID());
 		return newArea;
+	}
+
+	static AreaCommandGroup transform(StructurePlaceSettings settings, BlockPos offset, AreaCommandGroup group) {
+		return group.withPos(calculateRelativePosition(settings, offset, group.pos()));
 	}
 
 	static StructurePlaceSettings getSettings(StructureBlockEntity be) {

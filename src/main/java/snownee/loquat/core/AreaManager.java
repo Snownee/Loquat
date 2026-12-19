@@ -3,13 +3,13 @@ package snownee.loquat.core;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -19,6 +19,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
+import com.mojang.serialization.MapCodec;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongCollection;
@@ -27,24 +28,26 @@ import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
 import snownee.loquat.Loquat;
-import snownee.loquat.LoquatRegistries;
+import snownee.loquat.LoquatConfig;
 import snownee.loquat.core.area.Area;
-import snownee.loquat.core.area.Zone;
 import snownee.loquat.duck.AreaManagerContainer;
 import snownee.loquat.duck.LoquatServerPlayer;
+import snownee.loquat.network.SOutlineEchoPacket;
 import snownee.loquat.network.SOutlinesPacket;
+import snownee.loquat.network.SOutlineModePacket;
 import snownee.loquat.network.SSyncRestrictionPacket;
+import snownee.loquat.util.CommonProxy;
 
 public class AreaManager extends SavedData {
 
@@ -62,6 +65,7 @@ public class AreaManager extends SavedData {
 	@Getter
 	private final RestrictInstance fallbackRestriction = new RestrictInstance();
 	private final Map<String, RestrictInstance> restrictions = Maps.newHashMap();
+	@Nullable
 	private ServerLevel level;
 	private boolean ticking;
 	private long revision;
@@ -103,12 +107,10 @@ public class AreaManager extends SavedData {
 			try {
 				CompoundTag data = areaList.getCompound(i);
 				Area.Type<?> type = getAreaType(data);
-				if (!data.contains("UUID")) {
-					Loquat.LOGGER.error("Skipping area #{}: missing UUID", i);
-					continue;
-				}
-				UUID uuid = data.getUUID("UUID");
-				Area.Type.Meta meta = type.meta(data);
+				UUID uuid = UUIDUtil.CODEC.fieldOf("UUID").codec().parse(NbtOps.INSTANCE, data)
+						.getOrThrow(AreaLoadException::new);
+				Area.Type.Meta meta = type.metaCodec().codec().parse(NbtOps.INSTANCE, data)
+						.getOrThrow(AreaLoadException::new);
 				manager.addEntry(new Entry(uuid, meta.bounds(), meta.chunksIn(), meta.roughAABB(), data));
 			} catch (AreaLoadException e) {
 				Loquat.LOGGER.error("Skipping area #{}: {}", i, e.getMessage());
@@ -116,28 +118,36 @@ public class AreaManager extends SavedData {
 				Loquat.LOGGER.error("Skipping area #{}: failed to load", i, e);
 			}
 		}
-		for (Tag t : tag.getList("Events", Tag.TAG_COMPOUND)) {
+		ListTag eventList = tag.getList("Events", Tag.TAG_COMPOUND);
+		MapCodec<AreaEvent> eventCodec = AreaEvent.mapCodec(manager);
+		for (int i = 0; i < eventList.size(); i++) {
 			try {
-				AreaEvent event = AreaEvent.deserialize(manager, (CompoundTag) t);
-				if (event != null) {
-					manager.events.add(event);
-				}
+				CompoundTag data = eventList.getCompound(i);
+				AreaEvent event = eventCodec.codec().parse(NbtOps.INSTANCE, data).getOrThrow(AreaLoadException::new);
+				manager.events.add(event);
 			} catch (Exception e) {
 				Loquat.LOGGER.error("Failed to load area event", e);
 			}
 		}
 		if (tag.contains("Restrictions", Tag.TAG_COMPOUND)) {
 			CompoundTag restrictions = tag.getCompound("Restrictions");
-			if (restrictions.contains("*")) {
-				manager.fallbackRestriction.deserializeNBT(manager, restrictions.getList("*", Tag.TAG_COMPOUND));
-			}
 			for (String key : restrictions.getAllKeys()) {
-				if (key.equals("*")) {
-					continue;
+				ListTag list = restrictions.getList(key, Tag.TAG_COMPOUND);
+				List<RestrictInstance.Rule> rules = new ArrayList<>();
+				for (Tag raw : list) {
+					if (!(raw instanceof CompoundTag ruleTag)) {
+						Loquat.LOGGER.error("Skipping invalid restriction rule in {}", key);
+						continue;
+					}
+					RestrictInstance.Rule.CODEC.parse(NbtOps.INSTANCE, ruleTag)
+							.resultOrPartial(msg -> Loquat.LOGGER.error("Skipping invalid restriction rule in {}: {}", key, msg))
+							.ifPresent(rules::add);
 				}
-				RestrictInstance restrictInstance = manager.getOrCreateRestrictInstance(key);
-				restrictInstance.deserializeNBT(manager, restrictions.getList(key, Tag.TAG_COMPOUND));
-				manager.restrictions.put(key, restrictInstance);
+				if (key.equals("*")) {
+					manager.fallbackRestriction.applyRules(rules, manager);
+				} else {
+					manager.getOrCreateRestrictInstance(key).applyRules(rules, manager);
+				}
 			}
 		}
 		manager.setDirty(false);
@@ -145,98 +155,31 @@ public class AreaManager extends SavedData {
 	}
 
 	public static ListTag saveAreas(Collection<Area> areas) {
-		return saveAreas(areas, false, null);
-	}
-
-	@SuppressWarnings("rawtypes")
-	public static ListTag saveAreas(Collection<Area> areas, boolean skipMetadata, @Nullable BiConsumer<Area, CompoundTag> consumer) {
 		ListTag tag = new ListTag();
 		for (Area area : areas) {
-			tag.add(saveArea(area, skipMetadata, consumer));
+			tag.add(Area.CODEC.encodeStart(NbtOps.INSTANCE, area).getOrThrow(IllegalStateException::new));
 		}
 		return tag;
 	}
 
-	@SuppressWarnings("rawtypes")
-	private static CompoundTag saveArea(Area area, boolean skipMetadata, @Nullable BiConsumer<Area, CompoundTag> consumer) {
-		CompoundTag data = new CompoundTag();
-		if (!skipMetadata) {
-			if (area.getUuid() != null) {
-				data.putUUID("UUID", area.getUuid());
-			}
-			if (!area.getTags().isEmpty()) {
-				data.put("Tags", area.getTags().stream().map(StringTag::valueOf).collect(ListTag::new, ListTag::add, ListTag::add));
-			}
-			if (!area.getZones().isEmpty()) {
-				CompoundTag zones = new CompoundTag();
-				area.getZones().forEach((name, zone) -> zones.put(name, zone.serialize(new CompoundTag())));
-				data.put("Zones", zones);
-			}
-			if (area.getAttachedData() != null && !area.getAttachedData().isEmpty()) {
-				data.put("Data", area.getAttachedData());
-			}
-		}
-		data.putString("Type", LoquatRegistries.AREA.getKey(area.getType()).toString());
-		((Area.Type) area.getType()).serialize(data, area);
-		if (consumer != null) {
-			consumer.accept(area, data);
-		}
-		return data;
-	}
-
 	public static List<Area> loadAreas(ListTag tag) {
 		List<Area> areas = new ArrayList<>(tag.size());
-		loadAreas(tag, (area, data) -> areas.add(area));
-		return areas;
-	}
-
-	public static void loadAreas(ListTag tag, BiConsumer<Area, CompoundTag> consumer) {
 		for (int i = 0; i < tag.size(); i++) {
 			try {
 				CompoundTag data = tag.getCompound(i);
-				Area area = loadArea(data);
-				consumer.accept(area, data);
+				areas.add(Area.CODEC.parse(NbtOps.INSTANCE, data).getOrThrow(AreaLoadException::new));
 			} catch (AreaLoadException e) {
 				Loquat.LOGGER.error("Skipping area #{}: {}", i, e.getMessage());
 			} catch (Exception e) {
 				Loquat.LOGGER.error("Skipping area #{}: failed to load", i, e);
 			}
 		}
+		return areas;
 	}
 
 	private static Area.Type<?> getAreaType(CompoundTag data) {
-		if (!data.contains("Type", Tag.TAG_STRING)) {
-			throw new AreaLoadException("missing Type");
-		}
-		ResourceLocation typeId = ResourceLocation.tryParse(data.getString("Type"));
-		Area.Type<?> type = typeId == null ? null : LoquatRegistries.AREA.get(typeId);
-		if (type == null) {
-			throw new AreaLoadException("unknown Type " + data.getString("Type"));
-		}
-		return type;
-	}
-
-	private static Area loadArea(CompoundTag data) {
-		Area area = getAreaType(data).deserialize(data);
-		if (data.contains("UUID")) {
-			area.setUuid(data.getUUID("UUID"));
-		}
-		if (data.contains("Tags")) {
-			ListTag tags = data.getList("Tags", Tag.TAG_STRING);
-			for (int j = 0; j < tags.size(); j++) {
-				area.getTags().add(tags.getString(j));
-			}
-		}
-		if (data.contains("Zones")) {
-			CompoundTag zones = data.getCompound("Zones");
-			for (String name : zones.getAllKeys()) {
-				area.getZones().put(name, Zone.deserialize(zones.getCompound(name)));
-			}
-		}
-		if (data.contains("Data")) {
-			area.setAttachedData(data.getCompound("Data"));
-		}
-		return area;
+		return Area.TYPE_CODEC.fieldOf("Type").codec().parse(NbtOps.INSTANCE, data)
+				.getOrThrow(AreaLoadException::new);
 	}
 
 	public boolean add(Area area) {
@@ -263,7 +206,6 @@ public class AreaManager extends SavedData {
 	}
 
 	private boolean addInternal(Area area) {
-		Objects.requireNonNull(area.getUuid(), "Area UUID cannot be null");
 		return addEntry(new Entry(area));
 	}
 
@@ -288,14 +230,11 @@ public class AreaManager extends SavedData {
 	}
 
 	public boolean contains(Area area) {
-		UUID uuid = area.getUuid();
-		if (uuid == null) {
-			return false;
-		}
-		Entry entry = byUuid.get(uuid);
+		Entry entry = byUuid.get(area.getUuid());
 		return entry != null && entry.area == area;
 	}
 
+	@Nullable
 	public Area get(UUID uuid) {
 		Entry entry = byUuid.get(uuid);
 		return entry == null ? null : ensureLoaded(entry);
@@ -312,7 +251,7 @@ public class AreaManager extends SavedData {
 		if (entry.area != null) {
 			return entry.area.getTags().contains(tag);
 		}
-		ListTag tags = entry.rawTag.getList("Tags", Tag.TAG_STRING);
+		ListTag tags = Objects.requireNonNull(entry.rawTag, "Unloaded area is missing raw data").getList("Tags", Tag.TAG_STRING);
 		for (int i = 0; i < tags.size(); i++) {
 			if (tags.getString(i).equals(tag)) {
 				return true;
@@ -398,7 +337,7 @@ public class AreaManager extends SavedData {
 			return null;
 		}
 		try {
-			Area area = loadArea(entry.rawTag);
+			Area area = Area.CODEC.parse(NbtOps.INSTANCE, entry.rawTag).getOrThrow(IllegalArgumentException::new);
 			entry.area = area;
 			entry.rawTag = null;
 			return area;
@@ -415,9 +354,7 @@ public class AreaManager extends SavedData {
 		boundsCache.remove(entry.bounds);
 		entry.chunksIn.forEach(chunk -> {
 			Set<Entry> entriesAtChunk = chunkLookup.get(chunk);
-			if (entriesAtChunk != null) {
-				entriesAtChunk.remove(entry);
-			}
+			entriesAtChunk.remove(entry);
 		});
 		spatialIndex.remove(entry);
 		revision++;
@@ -441,19 +378,20 @@ public class AreaManager extends SavedData {
 		if (entry == null) {
 			return null;
 		}
+		ServerLevel level = Objects.requireNonNull(this.level, "AreaManager is not bound to a level");
 		entries.remove(entry);
 		Area area = entry.area;
 		if (area != null) {
 			events.removeIf(e -> {
 				if (e.getArea() == area) {
-					e.onRemoved();
+					removeEvent(e, AreaEvent.RemoveReason.AREA_REMOVED);
 					return true;
 				}
 				return false;
 			});
 			pendingEvents.removeIf(e -> {
 				if (e.getArea() == area) {
-					e.onRemoved();
+					removeEvent(e, AreaEvent.RemoveReason.AREA_REMOVED);
 					return true;
 				}
 				return false;
@@ -481,12 +419,10 @@ public class AreaManager extends SavedData {
 		boundsCache.remove(entry.bounds);
 		entry.chunksIn.forEach(chunk -> {
 			Set<Entry> entriesAtChunk = chunkLookup.get(chunk);
-			if (entriesAtChunk != null) {
-				entriesAtChunk.remove(entry);
-				//				if (entriesAtChunk.isEmpty()) {
-				//					chunkLookup.remove(chunk);
-				//				}
-			}
+			entriesAtChunk.remove(entry);
+			//				if (entriesAtChunk.isEmpty()) {
+			//					chunkLookup.remove(chunk);
+			//				}
 		});
 		spatialIndex.remove(entry);
 		revision++;
@@ -540,6 +476,19 @@ public class AreaManager extends SavedData {
 		});
 	}
 
+	public void showOutlineEcho(Collection<? extends Area> areas) {
+		if (level == null) {
+			return;
+		}
+		List<ServerPlayer> players = new ArrayList<>(showOutlinePlayers.size());
+		for (UUID uuid : showOutlinePlayers) {
+			if (level.getEntity(uuid) instanceof ServerPlayer player) {
+				players.add(player);
+			}
+		}
+		SOutlineEchoPacket.play(players, areas, SOutlineEchoPacket.DEFAULT_DURATION);
+	}
+
 	public void setChanged(Collection<Area> areas) {
 		setDirty();
 		showOutline(Long.MAX_VALUE, areas);
@@ -550,23 +499,28 @@ public class AreaManager extends SavedData {
 		ListTag areaList = new ListTag();
 		for (Entry entry : entries) {
 			if (entry.area != null) {
-				areaList.add(saveArea(entry.area, false, null));
+				areaList.add(Area.CODEC.encodeStart(NbtOps.INSTANCE, entry.area).getOrThrow(IllegalStateException::new));
 			} else {
-				areaList.add(entry.rawTag);
+				areaList.add(Objects.requireNonNull(entry.rawTag, "Unloaded area is missing raw data"));
 			}
 		}
 		tag.put("Areas", areaList);
 		ListTag eventList = new ListTag();
+		MapCodec<AreaEvent> eventCodec = AreaEvent.mapCodec(this);
 		for (AreaEvent event : events) {
 			if (event.isFinished()) {
 				continue;
 			}
-			eventList.add(event.serialize(new CompoundTag()));
+			eventList.add(eventCodec.codec().encodeStart(NbtOps.INSTANCE, event).getOrThrow(IllegalStateException::new));
 		}
 		tag.put("Events", eventList);
 		CompoundTag restrictionsData = new CompoundTag();
 		for (Map.Entry<String, RestrictInstance> entry : restrictions.entrySet()) {
-			entry.getValue().serializeNBT(this).ifPresent($ -> restrictionsData.put(entry.getKey(), $));
+			List<RestrictInstance.Rule> rules = entry.getValue().rulesToSerialize();
+			if (!rules.isEmpty()) {
+				restrictionsData.put(entry.getKey(), RestrictInstance.Rule.LIST_CODEC.encodeStart(NbtOps.INSTANCE, rules)
+						.getOrThrow(IllegalStateException::new));
+			}
 		}
 		tag.put("Restrictions", restrictionsData);
 		return tag;
@@ -587,11 +541,43 @@ public class AreaManager extends SavedData {
 		return Collections.unmodifiableList(events);
 	}
 
+	public List<AreaEvent> activeEvents() {
+		if (pendingEvents.isEmpty()) {
+			return events();
+		}
+		List<AreaEvent> all = new ArrayList<>(events.size() + pendingEvents.size());
+		all.addAll(events);
+		all.addAll(pendingEvents);
+		return all;
+	}
+
+	public boolean stopEvent(UUID eventId) {
+		for (Iterator<AreaEvent> it = events.iterator(); it.hasNext(); ) {
+			AreaEvent event = it.next();
+			if (event.getId().equals(eventId)) {
+				it.remove();
+				removeEvent(event, AreaEvent.RemoveReason.STOPPED);
+				setDirty();
+				return true;
+			}
+		}
+		for (Iterator<AreaEvent> it = pendingEvents.iterator(); it.hasNext(); ) {
+			AreaEvent event = it.next();
+			if (event.getId().equals(eventId)) {
+				it.remove();
+				removeEvent(event, AreaEvent.RemoveReason.STOPPED);
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public void addEvent(AreaEvent event) {
 		if (!contains(event.getArea())) {
 			Loquat.LOGGER.warn("Attempted to add event for non-existent area: {}", event.getArea());
 			return;
 		}
+		showOutlineEcho(List.of(event.getArea()));
 		if (ticking) {
 			pendingEvents.add(event);
 			return;
@@ -601,6 +587,7 @@ public class AreaManager extends SavedData {
 	}
 
 	public void tick() {
+		ServerLevel level = Objects.requireNonNull(this.level, "AreaManager is not bound to a level");
 		Queue<Consumer<AreaManager>> pendingWrites = ((AreaManagerContainer) level).loquat$getPendingAreaWrites();
 		Consumer<AreaManager> write;
 		while ((write = pendingWrites.poll()) != null) {
@@ -611,22 +598,44 @@ public class AreaManager extends SavedData {
 			}
 		}
 		ticking = true;
-		events.removeIf(event -> {
-			boolean remove;
-			try {
-				event.tick(level);
-				++event.ticksExisted;
-				remove = event.isFinished();
-			} catch (Exception e) {
-				Loquat.LOGGER.error("Failed to tick area event", e);
-				remove = true;
+		List<AreaEvent> expired = new ArrayList<>();
+		try {
+			events.removeIf(event -> {
+				AreaEvent.RemoveReason reason = null;
+				try {
+					boolean hasNearbyPlayer = event.getExpireTicks() > 0 && hasNearbyPlayer(level, event.getArea());
+					if (event.tickExpiration(hasNearbyPlayer)) {
+						reason = AreaEvent.RemoveReason.EXPIRED;
+					} else {
+						event.tick(level);
+						++event.ticksExisted;
+						if (event.isFinished()) {
+							reason = AreaEvent.RemoveReason.FINISHED;
+						}
+					}
+				} catch (Exception e) {
+					Loquat.LOGGER.error("Failed to tick area event", e);
+					reason = AreaEvent.RemoveReason.ERROR;
+				}
+				if (reason == null) {
+					return false;
+				}
+				removeEvent(event, reason);
+				if (reason == AreaEvent.RemoveReason.EXPIRED) {
+					expired.add(event);
+				}
+				return true;
+			});
+			for (AreaEvent event : expired) {
+				try {
+					CommonProxy.postAreaEventExpired(level, event);
+				} catch (Exception e) {
+					Loquat.LOGGER.error("Failed to notify area event expiration listeners", e);
+				}
 			}
-			if (remove) {
-				event.onRemoved();
-			}
-			return remove;
-		});
-		ticking = false;
+		} finally {
+			ticking = false;
+		}
 		if (!pendingEvents.isEmpty()) {
 			events.addAll(pendingEvents);
 			pendingEvents.clear();
@@ -634,9 +643,31 @@ public class AreaManager extends SavedData {
 		}
 	}
 
+	private static boolean hasNearbyPlayer(ServerLevel level, Area area) {
+		int range = LoquatConfig.nearbyRange;
+		double rangeSq = (double) range * range;
+		AABB searchBox = area.getRoughAABB().inflate(range);
+		for (ServerPlayer player : level.players()) {
+			if (searchBox.intersects(player.getBoundingBox()) && area.distanceToSqr(player.position()) <= rangeSq) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void removeEvent(AreaEvent event, AreaEvent.RemoveReason reason) {
+		event.markRemoved(reason);
+		try {
+			event.onRemoved();
+		} catch (Exception e) {
+			Loquat.LOGGER.error("Failed to run onRemoved for area event of area {}", event.getArea().getUuid(), e);
+		}
+	}
+
 	public void onPlayerAdded(ServerPlayer player) {
 		((LoquatServerPlayer) player).loquat$reset();
 		boolean showOutline = showOutlinePlayers.contains(player.getUUID());
+		SOutlineModePacket.sync(player, showOutline);
 		SOutlinesPacket.outlines(player, Long.MAX_VALUE, true, false, showOutline ? areas() : List.of());
 		SSyncRestrictionPacket.sync(player);
 	}
@@ -644,6 +675,10 @@ public class AreaManager extends SavedData {
 	@Nullable
 	public RestrictInstance getRestrictInstance(String playerName) {
 		return restrictions.get(playerName);
+	}
+
+	public Map<String, RestrictInstance> getRestrictionInstances() {
+		return Collections.unmodifiableMap(restrictions);
 	}
 
 	public RestrictInstance getOrCreateRestrictInstance(String playerName) {
@@ -659,7 +694,7 @@ public class AreaManager extends SavedData {
 		Set<Area> set = Set.copyOf(areas);
 		events.removeIf(event -> {
 			if (set.contains(event.getArea())) {
-				event.onRemoved();
+				removeEvent(event, AreaEvent.RemoveReason.CLEARED);
 				count.increment();
 				return true;
 			}
@@ -667,7 +702,7 @@ public class AreaManager extends SavedData {
 		});
 		pendingEvents.removeIf(event -> {
 			if (set.contains(event.getArea())) {
-				event.onRemoved();
+				removeEvent(event, AreaEvent.RemoveReason.CLEARED);
 				count.increment();
 				return true;
 			}

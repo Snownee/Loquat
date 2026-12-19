@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,17 +20,19 @@ import snownee.loquat.duck.AreaManagerContainer;
 @Mixin(ServerLevel.class)
 public class ServerLevelMixin implements AreaManagerContainer {
 	@Unique
+	@Nullable
 	private AreaManager loquat$areaManager;
 	@Unique
 	private final Queue<Consumer<AreaManager>> loquat$pendingAreaWrites = new ConcurrentLinkedQueue<>();
 
+	@Nullable
 	@Override
 	public AreaManager loquat$getAreaManager() {
 		return loquat$areaManager;
 	}
 
 	@Override
-	public void loquat$setAreaManager(AreaManager areaManager) {
+	public void loquat$setAreaManager(@Nullable AreaManager areaManager) {
 		loquat$areaManager = areaManager;
 	}
 

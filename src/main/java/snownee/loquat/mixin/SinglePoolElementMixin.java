@@ -28,9 +28,12 @@ public class SinglePoolElementMixin {
 			boolean bl,
 			CallbackInfoReturnable<StructurePlaceSettings> cir) {
 		Pair<LoquatStructurePiece, RegistryAccess> pair = LoquatStructurePiece.CURRENT.get();
-		if (pair != null && pair.getLeft().loquat$getAttachedData() != null) {
-			StructurePlaceSettings settings = cir.getReturnValue();
-			Hooks.addDynamicProcessors(settings, pair.getRight(), pair.getLeft().loquat$getAttachedData(), "LowPriorityProcessors");
+		if (pair != null) {
+			var data = pair.getLeft().loquat$getAttachedData();
+			if (data != null) {
+				StructurePlaceSettings settings = cir.getReturnValue();
+				Hooks.addDynamicProcessors(settings, pair.getRight(), data, "LowPriorityProcessors");
+			}
 		}
 	}
 
@@ -47,8 +50,11 @@ public class SinglePoolElementMixin {
 			CallbackInfoReturnable<StructurePlaceSettings> cir,
 			@Local(type = StructurePlaceSettings.class) StructurePlaceSettings settings) {
 		Pair<LoquatStructurePiece, RegistryAccess> pair = LoquatStructurePiece.CURRENT.get();
-		if (pair != null && pair.getLeft().loquat$getAttachedData() != null) {
-			Hooks.addDynamicProcessors(settings, pair.getRight(), pair.getLeft().loquat$getAttachedData(), "HighPriorityProcessors");
+		if (pair != null) {
+			var data = pair.getLeft().loquat$getAttachedData();
+			if (data != null) {
+				Hooks.addDynamicProcessors(settings, pair.getRight(), data, "HighPriorityProcessors");
+			}
 		}
 	}
 

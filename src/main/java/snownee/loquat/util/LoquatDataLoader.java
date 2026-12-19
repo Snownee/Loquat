@@ -3,8 +3,11 @@ package snownee.loquat.util;
 import java.lang.reflect.Type;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
+
+import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Maps;
 import com.google.gson.Gson;
@@ -46,10 +49,10 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener {
 	private final Map<ResourceLocation, T> objects = Maps.newHashMap();
 	private final ResourceLocation id;
 	public final SuggestionProvider<CommandSourceStack> suggestionProvider;
-	private final Function<JsonElement, T> parser;
+	private final Function<JsonElement, @Nullable T> parser;
 	public boolean supportsFragment;
 
-	public LoquatDataLoader(ResourceLocation id, String dir, Function<JsonElement, T> parser) {
+	public LoquatDataLoader(ResourceLocation id, String dir, Function<JsonElement, @Nullable T> parser) {
 		super(GSON, dir);
 		this.id = id;
 		suggestionProvider = FallbackSuggestionProvider.register(id, this::suggest);
@@ -84,8 +87,13 @@ public class LoquatDataLoader<T> extends SimpleJsonResourceReloadListener {
 		objects.clear();
 	}
 
+	@Nullable
 	public T get(ResourceLocation id) {
 		return objects.get(id);
+	}
+
+	public Set<ResourceLocation> ids() {
+		return Set.copyOf(objects.keySet());
 	}
 
 	private CompletableFuture<Suggestions> suggest(CommandContext<SharedSuggestionProvider> context, SuggestionsBuilder builder) {

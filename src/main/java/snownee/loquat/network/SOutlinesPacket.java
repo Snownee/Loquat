@@ -1,9 +1,8 @@
 package snownee.loquat.network;
 
 import java.util.Collection;
+import java.util.List;
 
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -17,11 +16,10 @@ import snownee.kiwi.network.PlayPacketHandler;
 import snownee.loquat.Loquat;
 import snownee.loquat.client.ClientHooks;
 import snownee.loquat.client.LoquatClient;
-import snownee.loquat.core.AreaManager;
 import snownee.loquat.core.area.Area;
 
 @KiwiPacket
-public record SOutlinesPacket(long expire, boolean clear, boolean highlight, CompoundTag areas) implements CustomPacketPayload {
+public record SOutlinesPacket(long expire, boolean clear, boolean highlight, List<Area> areas) implements CustomPacketPayload {
 	public static final Type<SOutlinesPacket> TYPE = new Type<>(Loquat.id("outlines"));
 
 	@Override
@@ -31,9 +29,7 @@ public record SOutlinesPacket(long expire, boolean clear, boolean highlight, Com
 
 	// expire == Long.MIN_VALUE means clear
 	public static void outlines(ServerPlayer player, long expire, boolean clear, boolean highlight, Collection<Area> areas) {
-		CompoundTag tag = new CompoundTag();
-		tag.put("0", AreaManager.saveAreas(areas));
-		KPacketSender.send(new SOutlinesPacket(expire, clear, highlight, tag), player);
+		KPacketSender.send(new SOutlinesPacket(expire, clear, highlight, List.copyOf(areas)), player);
 	}
 
 	public static class Handler implements PlayPacketHandler<SOutlinesPacket> {
@@ -44,7 +40,7 @@ public record SOutlinesPacket(long expire, boolean clear, boolean highlight, Com
 				SOutlinesPacket::clear,
 				ByteBufCodecs.BOOL,
 				SOutlinesPacket::highlight,
-				ByteBufCodecs.COMPOUND_TAG,
+				Area.STREAM_CODEC.apply(ByteBufCodecs.list()),
 				SOutlinesPacket::areas,
 				SOutlinesPacket::new);
 
@@ -69,7 +65,7 @@ public record SOutlinesPacket(long expire, boolean clear, boolean highlight, Com
 					client.clearDebugAreas();
 				}
 				var outlines = packet.highlight() ? client.highlightOutlines : client.normalOutlines;
-				for (Area area : AreaManager.loadAreas(packet.areas().getList("0", Tag.TAG_COMPOUND))) {
+				for (Area area : packet.areas()) {
 					var debugData = new LoquatClient.RenderDebugData(
 							area,
 							packet.highlight() ? LoquatClient.DebugAreaType.HIGHLIGHT : LoquatClient.DebugAreaType.NORMAL,

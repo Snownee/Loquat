@@ -1,6 +1,7 @@
 package snownee.loquat.spawner;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -30,8 +31,12 @@ import snownee.loquat.core.area.Area;
 
 public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @Nullable Object2DoubleMap<String> attrs) {
 
+	// Registry entries are never null; the vanilla registry type only uses an unbounded wildcard.
+	@SuppressWarnings("NullableProblems")
+	private static final Codec<EntityType<?>> ENTITY_TYPE_CODEC =
+			BuiltInRegistries.ENTITY_TYPE.byNameCodec();
 	private static final Codec<MobEntry> OBJECT_CODEC = RecordCodecBuilder.create(instance -> instance.group(
-			BuiltInRegistries.ENTITY_TYPE.byNameCodec().fieldOf("type").forGetter(MobEntry::type),
+			ENTITY_TYPE_CODEC.fieldOf("type").forGetter(MobEntry::type),
 			CompoundTag.CODEC.optionalFieldOf("nbt", new CompoundTag()).forGetter(MobEntry::nbt),
 			Codec.BOOL.optionalFieldOf("randomize", true).forGetter(MobEntry::randomize),
 			Codec.unboundedMap(Codec.STRING, Codec.DOUBLE)
@@ -42,7 +47,7 @@ public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @
 	// The spawner format also allows writing a mob as just its entity type id, e.g. "minecraft:zombie".
 	public static final Codec<MobEntry> CODEC = Codec.withAlternative(
 			OBJECT_CODEC,
-			BuiltInRegistries.ENTITY_TYPE.byNameCodec().xmap(
+			ENTITY_TYPE_CODEC.xmap(
 					type -> new MobEntry(type, idTag(type), true, null),
 					MobEntry::type));
 
@@ -112,7 +117,7 @@ public record MobEntry(EntityType<?> type, CompoundTag nbt, boolean randomize, @
 			for (Object2DoubleMap.Entry<String> entry : attrs.object2DoubleEntrySet()) {
 				Holder<Attribute> attr = SIMPLE_ATTRIBUTES.get(entry.getKey());
 				Preconditions.checkNotNull(attr, "Invalid attribute: " + entry.getKey());
-				((LivingEntity) entity).getAttribute(attr).setBaseValue(entry.getDoubleValue());
+				Objects.requireNonNull(((LivingEntity) entity).getAttribute(attr)).setBaseValue(entry.getDoubleValue());
 				if ("hp".equals(entry.getKey())) {
 					((LivingEntity) entity).setHealth((float) entry.getDoubleValue());
 				}

@@ -1,5 +1,6 @@
 package snownee.loquat.mixin;
 
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -17,6 +18,7 @@ import snownee.loquat.duck.LoquatPlayer;
 @Mixin(Player.class)
 public class PlayerMixin implements LoquatPlayer {
 
+	@Nullable
 	private SelectionManager loquat$selection;
 
 	@Override

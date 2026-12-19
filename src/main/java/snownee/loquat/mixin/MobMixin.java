@@ -1,5 +1,6 @@
 package snownee.loquat.mixin;
 
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -21,6 +22,7 @@ import snownee.loquat.duck.LoquatMob;
 public class MobMixin implements LoquatMob {
 
 	@Unique
+	@Nullable
 	private AreaEvent loquat$restriction;
 	@Shadow
 	private BlockPos restrictCenter;
