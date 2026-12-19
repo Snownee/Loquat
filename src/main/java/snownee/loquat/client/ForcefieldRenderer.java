@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
-import java.util.WeakHashMap;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -37,10 +36,8 @@ import snownee.loquat.core.area.AABBArea;
 
 public class ForcefieldRenderer {
 	private static final Identifier FORCEFIELD_LOCATION = Identifier.withDefaultNamespace("textures/misc/forcefield.png");
-	private static final double BASE_INFLATE = 0.01;
 	private static final float ALPHA = 0.35F;
 	private static final long ANIMATION_CYCLE_MS = 6000L;
-	private static final Map<AABBArea, UnionShell> SHELL_CACHE = new WeakHashMap<>();
 	private static final RenderSystem.AutoStorageIndexBuffer INDICES = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
 	private static final Object UNIFORM_ARGUMENT = new Object();
 	@Nullable
@@ -152,7 +149,7 @@ public class ForcefieldRenderer {
 		List<UnionShell> shells = new ArrayList<>(selected.size());
 		int faceCount = 0;
 		for (SelectedForcefield area : selected) {
-			UnionShell shell = shellOf(area.area(), area.inflate());
+			UnionShell shell = AreaShellCache.get(area.area(), area.inflate());
 			shells.add(shell);
 			faceCount += shell.faces().size();
 		}
@@ -191,17 +188,6 @@ public class ForcefieldRenderer {
 		}
 		quadCount = faceCount;
 		ranges = newRanges;
-	}
-
-	private static UnionShell shellOf(AABBArea area, double inflate) {
-		if (inflate == BASE_INFLATE) {
-			synchronized (SHELL_CACHE) {
-				return SHELL_CACHE.computeIfAbsent(
-						area,
-						$ -> UnionShell.build(area.getAabbs().stream().map(aabb -> aabb.inflate(inflate)).toList()));
-			}
-		}
-		return UnionShell.build(area.getAabbs().stream().map(aabb -> aabb.inflate(inflate)).toList());
 	}
 
 	private static void addFace(BufferBuilder builder, UnionShell.Face face) {

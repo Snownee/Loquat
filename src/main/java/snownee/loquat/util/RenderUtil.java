@@ -1,9 +1,7 @@
 package snownee.loquat.util;
 
-import net.minecraft.gizmos.GizmoStyle;
-import net.minecraft.gizmos.Gizmos;
-import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.AABB;
+import snownee.loquat.client.render.WorldRenderer;
 
 public interface RenderUtil {
 
@@ -13,6 +11,15 @@ public interface RenderUtil {
 			float green,
 			float blue,
 			float alpha) {
-		Gizmos.cuboid(box, GizmoStyle.stroke(ARGB.color((int) (alpha * 255), (int) (red * 255), (int) (green * 255), (int) (blue * 255))));
+		int color = ColorUtil.argb(
+				(int) (alpha * 255),
+				(int) (red * 255),
+				(int) (green * 255),
+				(int) (blue * 255));
+		renderLineBox(box, color);
+	}
+
+	static void renderLineBox(AABB box, int color) {
+		WorldRenderer.lineBox(box, color);
 	}
 }

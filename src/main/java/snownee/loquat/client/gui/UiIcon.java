@@ -1,6 +1,5 @@
 package snownee.loquat.client.gui;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Tiny pixel-art icon set drawn from code, so every icon shares the same 12px grid and never depends on
@@ -359,11 +358,11 @@ public enum UiIcon {
 		this.rows = rows;
 	}
 
-	public void draw(GuiGraphicsExtractor graphics, int x, int y, int color) {
+	public void draw(GuiRenderContext graphics, int x, int y, int color) {
 		draw(graphics, x, y, color, 1);
 	}
 
-	public void draw(GuiGraphicsExtractor graphics, int x, int y, int color, int scale) {
+	public void draw(GuiRenderContext graphics, int x, int y, int color, int scale) {
 		for (int row = 0; row < SIZE; row++) {
 			String line = rows[row];
 			int col = 0;

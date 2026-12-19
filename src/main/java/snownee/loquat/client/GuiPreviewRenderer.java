@@ -5,17 +5,17 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.google.common.collect.Maps;
-import net.minecraft.gizmos.GizmoStyle;
-import net.minecraft.gizmos.Gizmos;
-import net.minecraft.util.ARGB;
 import net.minecraft.util.Util;
 import net.minecraft.world.phys.AABB;
 import snownee.loquat.client.gui.AreaGuiPreview;
+import snownee.loquat.client.render.RenderStyle;
+import snownee.loquat.client.render.WorldRenderer;
+import snownee.loquat.util.ColorUtil;
 
 /**
  * Client-only world-space rendering for the area workbench preview. Draws the snapshot stored in
- * {@link AreaGuiPreview} as gizmos: a soft outline for every selected area and a stronger, gently
- * pulsing outline with a translucent fill for the focused area.
+ * {@link AreaGuiPreview} as world-space overlays: a soft outline for every selected area and a stronger,
+ * gently pulsing outline with a translucent fill for the focused area.
  */
 public final class GuiPreviewRenderer {
 	private static final float FADE_IN_SECONDS = 0.12F;
@@ -86,9 +86,9 @@ public final class GuiPreviewRenderer {
 		int rgb = area.selectedRgb();
 		float softAlpha = alpha * SOFT_ALPHA * (1F - 0.45F * focus);
 		if (softAlpha > 0.004F) {
-			GizmoStyle softStyle = GizmoStyle.stroke(argb(softAlpha, rgb), SOFT_STROKE_WIDTH);
+			RenderStyle softStyle = RenderStyle.stroke(argb(softAlpha, rgb), SOFT_STROKE_WIDTH);
 			for (AABB box : area.boxes()) {
-				Gizmos.addGizmo(new DoubleSidedCuboidGizmo(box, softStyle));
+				WorldRenderer.box(box, softStyle);
 			}
 		}
 		if (focus <= FOCUS_EPSILON) {
@@ -98,14 +98,14 @@ public final class GuiPreviewRenderer {
 		float glowAlpha = strength * (0.16F + 0.08F * pulse);
 		float strokeAlpha = strength * (0.9F + 0.08F * pulse);
 		float fillAlpha = strength * (0.07F + 0.04F * pulse);
-		GizmoStyle glowStyle = GizmoStyle.stroke(argb(glowAlpha, rgb), GLOW_STROKE_WIDTH + GLOW_STROKE_PULSE * pulse);
-		GizmoStyle focusStyle = GizmoStyle.strokeAndFill(
+		RenderStyle glowStyle = RenderStyle.stroke(argb(glowAlpha, rgb), GLOW_STROKE_WIDTH + GLOW_STROKE_PULSE * pulse);
+		RenderStyle focusStyle = RenderStyle.strokeAndFill(
 				argb(strokeAlpha, rgb),
 				FOCUS_STROKE_WIDTH + FOCUS_STROKE_PULSE * pulse,
 				argb(fillAlpha, rgb));
 		for (AABB box : area.boxes()) {
-			Gizmos.addGizmo(new DoubleSidedCuboidGizmo(box, glowStyle));
-			Gizmos.addGizmo(new DoubleSidedCuboidGizmo(box, focusStyle));
+			WorldRenderer.box(box, glowStyle);
+			WorldRenderer.box(box, focusStyle);
 		}
 	}
 
@@ -138,7 +138,7 @@ public final class GuiPreviewRenderer {
 
 	private static int argb(float alpha, int rgb) {
 		int a = Math.round(Math.max(0F, Math.min(1F, alpha)) * 255F);
-		return ARGB.color(a, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+		return ColorUtil.argb(a, rgb);
 	}
 
 	private static float approach(float current, float target, float rate, float dt) {

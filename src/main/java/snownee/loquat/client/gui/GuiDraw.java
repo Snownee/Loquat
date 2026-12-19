@@ -1,7 +1,6 @@
 package snownee.loquat.client.gui;
 
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Low-level drawing primitives shared by every workbench panel. Keeping rounded rectangles and typography here
@@ -11,7 +10,7 @@ public final class GuiDraw {
 	private GuiDraw() {
 	}
 
-	public static void fillRounded(GuiGraphicsExtractor graphics, float x, float y, int width, int height, float radius, int color) {
+	public static void fillRounded(GuiRenderContext graphics, float x, float y, int width, int height, float radius, int color) {
 		if (width <= 0 || height <= 0) {
 			return;
 		}
@@ -35,16 +34,16 @@ public final class GuiDraw {
 	 * Soft, slightly downward shadow made of a few translucent layers. Only the panel itself receives a shadow;
 	 * the rest of the screen is never dimmed or blurred.
 	 */
-	public static void shadow(GuiGraphicsExtractor graphics, float x, float y, int width, int height, float radius) {
+	public static void shadow(GuiRenderContext graphics, float x, float y, int width, int height, float radius) {
 		shadow(graphics, x, y, width, height, radius, 1F, 6);
 	}
 
-	public static void shadow(GuiGraphicsExtractor graphics, float x, float y, int width, int height, float radius, float alpha) {
+	public static void shadow(GuiRenderContext graphics, float x, float y, int width, int height, float radius, float alpha) {
 		shadow(graphics, x, y, width, height, radius, alpha, 6);
 	}
 
 	public static void shadow(
-			GuiGraphicsExtractor graphics,
+			GuiRenderContext graphics,
 			float x,
 			float y,
 			int width,
@@ -69,16 +68,16 @@ public final class GuiDraw {
 		}
 	}
 
-	public static void panel(GuiGraphicsExtractor graphics, float x, float y, int width, int height) {
+	public static void panel(GuiRenderContext graphics, float x, float y, int width, int height) {
 		panel(graphics, x, y, width, height, AreaGuiTheme.PANEL, AreaGuiTheme.PANEL_RADIUS);
 	}
 
-	public static void panel(GuiGraphicsExtractor graphics, float x, float y, int width, int height, int fill, float radius) {
+	public static void panel(GuiRenderContext graphics, float x, float y, int width, int height, int fill, float radius) {
 		panel(graphics, x, y, width, height, fill, radius, 1F);
 	}
 
 	public static void panel(
-			GuiGraphicsExtractor graphics,
+			GuiRenderContext graphics,
 			float x,
 			float y,
 			int width,
@@ -94,20 +93,20 @@ public final class GuiDraw {
 		fillRounded(graphics, x, y, width, height, radius, mulAlpha(fill, alpha));
 	}
 
-	public static void inset(GuiGraphicsExtractor graphics, float x, float y, int width, int height, int fill) {
+	public static void inset(GuiRenderContext graphics, float x, float y, int width, int height, int fill) {
 		fillRounded(graphics, x, y, width, height, AreaGuiTheme.CARD_RADIUS, fill);
 	}
 
-	public static int text(GuiGraphicsExtractor graphics, Font font, String text, int x, int y, int color) {
+	public static int text(GuiRenderContext graphics, Font font, String text, int x, int y, int color) {
 		graphics.text(font, text, x, y, color, false);
 		return font.width(text);
 	}
 
-	public static int centeredText(GuiGraphicsExtractor graphics, Font font, String text, int centerX, int y, int color) {
+	public static int centeredText(GuiRenderContext graphics, Font font, String text, int centerX, int y, int color) {
 		return text(graphics, font, text, centerX - font.width(text) / 2, y, color);
 	}
 
-	public static int rightText(GuiGraphicsExtractor graphics, Font font, String text, int rightX, int y, int color) {
+	public static int rightText(GuiRenderContext graphics, Font font, String text, int rightX, int y, int color) {
 		return text(graphics, font, text, rightX - font.width(text), y, color);
 	}
 

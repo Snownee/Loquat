@@ -6,7 +6,6 @@ import java.util.List;
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import snownee.loquat.client.LoquatClientConfig;
@@ -29,7 +28,7 @@ final class AreaGuiTooltip {
 	private float alpha;
 
 	void render(
-			GuiGraphicsExtractor graphics,
+			GuiRenderContext graphics,
 			Font font,
 			@Nullable String hoveredId,
 			@Nullable List<Component> hoveredText,
@@ -92,7 +91,7 @@ final class AreaGuiTooltip {
 		alpha = 0F;
 	}
 
-	private void paint(GuiGraphicsExtractor graphics, Font font, int screenW, int screenH) {
+	private void paint(GuiRenderContext graphics, Font font, int screenW, int screenH) {
 		int paddingX = AreaGuiTheme.TOOLTIP_PADDING_X;
 		int paddingY = AreaGuiTheme.TOOLTIP_PADDING_Y;
 		int textLimit = Math.max(16, AreaGuiTheme.TOOLTIP_MAX_WIDTH - paddingX * 2);

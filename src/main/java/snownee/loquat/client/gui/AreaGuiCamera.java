@@ -5,11 +5,11 @@ import org.lwjgl.glfw.GLFW;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
+import snownee.loquat.client.render.CameraView;
 
 /**
  * Client-only editor camera used while the area workbench is open. It is detached from the player:
@@ -44,8 +44,8 @@ public final class AreaGuiCamera {
 	private AreaGuiCamera() {
 	}
 
-	public static void start(Minecraft minecraft) {
-		Camera camera = minecraft.gameRenderer.getMainCamera();
+	public static void start() {
+		CameraView camera = CameraView.current();
 		active = true;
 		capturing = false;
 		panning = false;

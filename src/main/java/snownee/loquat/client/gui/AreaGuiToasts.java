@@ -5,7 +5,6 @@ import java.util.Iterator;
 import java.util.List;
 
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import snownee.loquat.client.LoquatClientConfig;
 
@@ -42,7 +41,7 @@ final class AreaGuiToasts {
 	}
 
 	void render(
-			GuiGraphicsExtractor graphics,
+			GuiRenderContext graphics,
 			Font font,
 			int screenWidth,
 			int mouseX,

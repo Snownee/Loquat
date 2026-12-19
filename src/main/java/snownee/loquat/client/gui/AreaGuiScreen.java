@@ -18,10 +18,7 @@ import org.lwjgl.glfw.GLFW;
 
 import com.mojang.brigadier.suggestion.Suggestion;
 
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -42,6 +39,7 @@ import snownee.loquat.client.AreaOutlineColors;
 import snownee.loquat.client.LoquatKeyMappings;
 import snownee.loquat.client.LoquatClient;
 import snownee.loquat.client.LoquatClientConfig;
+import snownee.loquat.client.render.CameraView;
 import snownee.loquat.core.RestrictInstance;
 import snownee.loquat.core.area.AreaCommandConfig;
 import snownee.loquat.core.area.AreaCommandGroup;
@@ -55,7 +53,7 @@ import snownee.loquat.gui.AreaGuiState;
  * areas, while the left panel hosts details, the action palette and their forms. The world stays visible and
  * running; only the two translucent panels touch the screen.
  */
-public final class AreaGuiScreen extends Screen {
+public final class AreaGuiScreen extends LoquatScreen {
 	private enum LeftMode {
 		NONE,
 		DETAILS,
@@ -351,7 +349,7 @@ public final class AreaGuiScreen extends Screen {
 
 	// ---- Per-frame render context ----------------------------------------------------------------
 	@Nullable
-	private GuiGraphicsExtractor g;
+	private GuiRenderContext g;
 	private int mx;
 	private int my;
 	private long now;
@@ -426,17 +424,12 @@ public final class AreaGuiScreen extends Screen {
 	@Override
 	public void added() {
 		super.added();
-		AreaGuiCamera.start(Minecraft.getInstance());
+		AreaGuiCamera.start();
 	}
 
 	@Override
 	public boolean shouldCloseOnEsc() {
 		return false;
-	}
-
-	@Override
-	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-		// Intentionally empty: the workbench never dims, blurs or replaces the world behind it.
 	}
 
 	@Override
@@ -1802,7 +1795,7 @@ public final class AreaGuiScreen extends Screen {
 		lastMouseX = event.x();
 		lastMouseY = event.y();
 		if (AreaGuiCamera.isPanning()) {
-			AreaGuiCamera.pan(dragX, dragY, minecraft.gameRenderer.getMainCamera().getFov(), height);
+			AreaGuiCamera.pan(dragX, dragY, CameraView.current().fov(), height);
 			return true;
 		}
 		if (dragKind != DragKind.NONE) {
@@ -1952,7 +1945,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	@Nullable
-	public Vec3 hoverRayDirection(Camera camera) {
+	public Vec3 hoverRayDirection(CameraView camera) {
 		if (closed || closing || AreaGuiCamera.isCapturing()) {
 			return null;
 		}
@@ -1966,19 +1959,19 @@ public final class AreaGuiScreen extends Screen {
 		return rayDirection(camera, mouseX, mouseY);
 	}
 
-	private Vec3 rayDirection(Camera camera, double mouseX, double mouseY) {
+	private Vec3 rayDirection(CameraView camera, double mouseX, double mouseY) {
 		var window = Minecraft.getInstance().getWindow();
 		double guiWidth = window.getGuiScaledWidth();
 		double guiHeight = window.getGuiScaledHeight();
-		float tanHalfFov = (float) Math.tan(Math.toRadians(camera.getFov()) / 2.0D);
+		float tanHalfFov = (float) Math.tan(Math.toRadians(camera.fov()) / 2.0D);
 		double aspect = (double) window.getWidth() / window.getHeight();
 		double normalizedX = mouseX / guiWidth * 2.0D - 1.0D;
 		double normalizedY = 1.0D - mouseY / guiHeight * 2.0D;
 		double rightScale = normalizedX * tanHalfFov * aspect;
 		double upScale = normalizedY * tanHalfFov;
-		var forward = camera.forwardVector();
-		var left = camera.leftVector();
-		var up = camera.upVector();
+		var forward = camera.forward();
+		var left = camera.left();
+		var up = camera.up();
 		return new Vec3(
 				forward.x() - left.x() * rightScale + up.x() * upScale,
 				forward.y() - left.y() * rightScale + up.y() * upScale,
@@ -1990,7 +1983,7 @@ public final class AreaGuiScreen extends Screen {
 		if (state == null) {
 			return null;
 		}
-		Camera camera = minecraft.gameRenderer.getMainCamera();
+		CameraView camera = CameraView.current();
 		Vec3 from = camera.position();
 		Vec3 direction = rayDirection(camera, px, py);
 		Vec3 to = from.add(direction.scale(128));
@@ -2147,7 +2140,7 @@ public final class AreaGuiScreen extends Screen {
 		return from + (to - from) * t;
 	}
 
-	private void renderFrameSetup(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+	private void renderFrameSetup(GuiRenderContext graphics, int mouseX, int mouseY) {
 		g = graphics;
 		boolean captured = AreaGuiCamera.isCapturing();
 		mx = captured || closing ? -1 : mouseX;
@@ -2214,7 +2207,7 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	protected void renderScreen(GuiRenderContext graphics, int mouseX, int mouseY, float partialTick) {
 		if (closed) {
 			return;
 		}
