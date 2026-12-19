@@ -15,7 +15,7 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Explicit client-to-server operations. Rules of thumb:
  * <ul>
- *     <li>Every target UUID must still be selected by the sender when the action arrives.</li>
+ *     <li>Every target UUID must still exist when the action arrives.</li>
  *     <li>{@code SetColor} uses {@code -1} for "reset to default".</li>
  *     <li>{@code SetRestrictions} replaces the four restriction bits for {@code player}; {@code "*"} targets the
  *     global fallback, any other value targets that scoreboard name. A cleared player bit falls back to global.</li>
@@ -33,6 +33,9 @@ public sealed interface AreaGuiAction {
 	}
 
 	record Unselect(List<UUID> targets) implements AreaGuiAction {
+	}
+
+	record Select(List<UUID> targets) implements AreaGuiAction {
 	}
 
 	record SetOutlineMode(boolean enabled) implements AreaGuiAction {
@@ -166,6 +169,7 @@ public sealed interface AreaGuiAction {
 						ByteBufCodecs.VAR_INT.decode(buf),
 						ByteBufCodecs.VAR_INT.decode(buf),
 						ByteBufCodecs.VAR_INT.decode(buf));
+				case AreaGuiCodecs.ACTION_SELECT -> new Select(AreaGuiCodecs.readTargets(buf));
 				default -> throw new DecoderException("Unknown Area GUI action type: " + type);
 			};
 		}
@@ -190,6 +194,10 @@ public sealed interface AreaGuiAction {
 				}
 				case Unselect a -> {
 					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_UNSELECT);
+					AreaGuiCodecs.writeTargets(buf, a.targets());
+				}
+				case Select a -> {
+					ByteBufCodecs.VAR_INT.encode(buf, AreaGuiCodecs.ACTION_SELECT);
 					AreaGuiCodecs.writeTargets(buf, a.targets());
 				}
 				case SetOutlineMode a -> {

@@ -46,12 +46,15 @@ public final class AreaCommandRunner {
 		String trigger = enterTrigger ? "enter" : "leave";
 		ServerLevel level = player.level();
 		MinecraftServer server = level.getServer();
+		AreaManager manager = AreaManager.of(level);
 		List<AreaCommandGroup> groups = area.getCommandGroups();
+		boolean executed = false;
 		for (int groupIndex = 0; groupIndex < groups.size(); groupIndex++) {
 			AreaCommandGroup group = groups.get(groupIndex);
 			if (group.enter() != enterTrigger || group.commands().isEmpty()) {
 				continue;
 			}
+			executed = true;
 			CommandSourceStack source = createSource(level, player, group.pos());
 			for (int commandIndex = 0; commandIndex < group.commands().size(); commandIndex++) {
 				String command = group.commands().get(commandIndex);
@@ -70,6 +73,9 @@ public final class AreaCommandRunner {
 					break;
 				}
 			}
+		}
+		if (executed) {
+			manager.showOutlineEcho(List.of(area));
 		}
 	}
 

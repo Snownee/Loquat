@@ -50,6 +50,7 @@ import snownee.loquat.core.area.Area;
 import snownee.loquat.duck.AreaManagerContainer;
 import snownee.loquat.duck.LoquatServerPlayer;
 import snownee.loquat.mixin.SavedDataStorageAccess;
+import snownee.loquat.network.SOutlineEchoPacket;
 import snownee.loquat.network.SOutlinesPacket;
 import snownee.loquat.network.SOutlineModePacket;
 import snownee.loquat.network.SSyncRestrictionPacket;
@@ -510,6 +511,19 @@ public class AreaManager extends SavedData {
 		});
 	}
 
+	public void showOutlineEcho(Collection<? extends Area> areas) {
+		if (level == null) {
+			return;
+		}
+		List<ServerPlayer> players = new ArrayList<>(showOutlinePlayers.size());
+		for (UUID uuid : showOutlinePlayers) {
+			if (level.getEntity(uuid) instanceof ServerPlayer player) {
+				players.add(player);
+			}
+		}
+		SOutlineEchoPacket.play(players, areas, SOutlineEchoPacket.DEFAULT_DURATION);
+	}
+
 	public void setChanged(Collection<Area> areas) {
 		setDirty();
 		showOutline(Long.MAX_VALUE, areas);
@@ -566,6 +580,7 @@ public class AreaManager extends SavedData {
 			Loquat.LOGGER.warn("Attempted to add event for non-existent area: {}", event.getArea());
 			return;
 		}
+		showOutlineEcho(List.of(event.getArea()));
 		if (ticking) {
 			pendingEvents.add(event);
 			return;

@@ -8,12 +8,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
+
+import com.mojang.brigadier.suggestion.Suggestion;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -26,6 +29,7 @@ import net.minecraft.client.input.PreeditEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvents;
@@ -325,6 +329,15 @@ public final class AreaGuiScreen extends Screen {
 	private int dragOver = -1;
 	private boolean dragAfter;
 	private final List<DragRow> dragRows = new ArrayList<>();
+	private static final int COMMAND_SUGGESTION_MAX_ROWS = CommandInputSuggestions.MAX_ROWS;
+	private static final float COMMAND_SUGGESTION_ROW_HEIGHT = 13F;
+	private static final float COMMAND_SUGGESTION_PADDING = 4F;
+	private final CommandInputSuggestions commandInputSuggestions = new CommandInputSuggestions();
+	private boolean commandSuggestionAnchorValid;
+	private float commandSuggestionAnchorX;
+	private float commandSuggestionAnchorY;
+	private float commandSuggestionAnchorW;
+	private float commandSuggestionAnchorH;
 
 	// ---- Per-frame render context ----------------------------------------------------------------
 	@Nullable
@@ -342,7 +355,9 @@ public final class AreaGuiScreen extends Screen {
 	private boolean suppressHits;
 	private final List<Hot> hits = new ArrayList<>();
 	private final List<Hot> focusables = new ArrayList<>();
+	private final AreaGuiTooltip tooltip = new AreaGuiTooltip();
 	private final Map<String, Float> hoverAmounts = new HashMap<>();
+	private final Map<String, Integer> areaTagCounts = new HashMap<>();
 	private final Map<String, Float> toggleAmounts = new HashMap<>();
 	private final Map<String, Long> pressStarts = new HashMap<>();
 	private final Map<String, ScrollState> scrolls = new HashMap<>();
@@ -442,7 +457,9 @@ public final class AreaGuiScreen extends Screen {
 		if (state != null) {
 			Set<UUID> snapshotIds = new HashSet<>();
 			for (AreaGuiState.AreaEntry entry : state.areas()) {
-				snapshotIds.add(entry.uuid());
+				if (entry.selected()) {
+					snapshotIds.add(entry.uuid());
+				}
 			}
 			Set<UUID> requested = AreaGuiStore.lastRequestedSelection();
 			if (!selected.equals(snapshotIds) && !selected.equals(requested) && AreaGuiStore.pendingAction() == null) {
@@ -495,6 +512,8 @@ public final class AreaGuiScreen extends Screen {
 		pressStarts.clear();
 		scrolls.clear();
 		toasts.clear();
+		commandInputSuggestions.reset();
+		commandSuggestionAnchorValid = false;
 		AreaGuiPreview.clear();
 		lastPreviewState = null;
 		lastPreviewFocus = null;
@@ -687,14 +706,29 @@ public final class AreaGuiScreen extends Screen {
 		return null;
 	}
 
+	private List<AreaGuiState.AreaEntry> selectedEntries() {
+		if (state == null) {
+			return List.of();
+		}
+		List<AreaGuiState.AreaEntry> result = new ArrayList<>();
+		for (AreaGuiState.AreaEntry entry : state.areas()) {
+			if (entry.selected()) {
+				result.add(entry);
+			}
+		}
+		return result;
+	}
+
 	private List<UUID> resolveScope() {
 		if (state == null) {
 			return List.of();
 		}
 		if (scopeAll) {
-			List<UUID> all = new ArrayList<>(state.areas().size());
+			List<UUID> all = new ArrayList<>();
 			for (AreaGuiState.AreaEntry entry : state.areas()) {
-				all.add(entry.uuid());
+				if (entry.selected()) {
+					all.add(entry.uuid());
+				}
 			}
 			return all;
 		}
@@ -1219,6 +1253,17 @@ public final class AreaGuiScreen extends Screen {
 		submit(new AreaGuiAction.Unselect(List.of(uuid)));
 	}
 
+	private void select(UUID uuid) {
+		requestCommandLeave(() -> doSelect(uuid));
+	}
+
+	private void doSelect(UUID uuid) {
+		if (AreaGuiStore.pendingAction() != null) {
+			return;
+		}
+		submit(new AreaGuiAction.Select(List.of(uuid)));
+	}
+
 	private void copyUuid(UUID uuid) {
 		minecraft.keyboardHandler.setClipboard(uuid.toString());
 		showToast(Component.translatable("loquat.msg.copied"), false);
@@ -1367,6 +1412,10 @@ public final class AreaGuiScreen extends Screen {
 			if (event.isEscape()) {
 				AreaGuiCamera.cancelDrags();
 			}
+			return true;
+		}
+		syncCommandSuggestions();
+		if (commandInputSuggestions.keyPressed(event)) {
 			return true;
 		}
 		if (event.isEscape()) {
@@ -1521,6 +1570,10 @@ public final class AreaGuiScreen extends Screen {
 			if (AreaGuiStore.isBusy()) {
 				return true;
 			}
+			if (commandInputSuggestions.mouseClicked(event.x(), event.y())) {
+				return true;
+			}
+			syncCommandSuggestions();
 			if (activeInput != null && isCommandsInput(activeInput) && isCommandsInputDirty()) {
 				if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
 					Hot clicked = hotAt(event.x(), event.y());
@@ -1543,6 +1596,17 @@ public final class AreaGuiScreen extends Screen {
 			}
 		}
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !isOverUi(event.x(), event.y())) {
+			UUID clickedArea = areaAt(event.x(), event.y());
+			if (clickedArea != null) {
+				endSelectionDrag();
+				activeInput = null;
+				focusedId = null;
+				requestCommandLeave(() -> openDetails(clickedArea));
+				return true;
+			}
+			if (leftMode == LeftMode.DETAILS) {
+				closeLeft();
+			}
 			endSelectionDrag();
 			activeInput = null;
 			focusedId = null;
@@ -1721,6 +1785,10 @@ public final class AreaGuiScreen extends Screen {
 		}
 		lastMouseX = x;
 		lastMouseY = y;
+		if (commandInputSuggestions.mouseScrolled(x, y, scrollY)) {
+			return true;
+		}
+		syncCommandSuggestions();
 		float delta = (float) -scrollY * 28F;
 		if (leftMode != LeftMode.NONE && leftProgress > 0.05F && x >= leftX && x < leftX + leftW && y >= leftY && y < leftY + leftH) {
 			ScrollState st = scroll("left");
@@ -1752,6 +1820,9 @@ public final class AreaGuiScreen extends Screen {
 	}
 
 	private boolean isOverUi(double px, double py) {
+		if (commandInputSuggestions.contains(px, py)) {
+			return true;
+		}
 		if ((leftMode != LeftMode.NONE || leftProgress > 0.002F) && leftW > 0) {
 			float leftEdge = leftX - (1F - leftProgress) * AreaGuiTheme.PANEL_SLIDE;
 			if (px >= leftEdge && px < leftEdge + leftW && py >= leftY && py < leftY + leftH) {
@@ -1779,6 +1850,11 @@ public final class AreaGuiScreen extends Screen {
 		if (isOverUi(mouseX, mouseY)) {
 			return null;
 		}
+		return rayDirection(camera, mouseX, mouseY);
+	}
+
+	private Vec3 rayDirection(Camera camera, double mouseX, double mouseY) {
+		var window = Minecraft.getInstance().getWindow();
 		double guiWidth = window.getGuiScaledWidth();
 		double guiHeight = window.getGuiScaledHeight();
 		float tanHalfFov = (float) Math.tan(Math.toRadians(camera.getFov()) / 2.0D);
@@ -1794,6 +1870,32 @@ public final class AreaGuiScreen extends Screen {
 				forward.x() - left.x() * rightScale + up.x() * upScale,
 				forward.y() - left.y() * rightScale + up.y() * upScale,
 				forward.z() - left.z() * rightScale + up.z() * upScale).normalize();
+	}
+
+	@Nullable
+	private UUID areaAt(double px, double py) {
+		if (state == null) {
+			return null;
+		}
+		Camera camera = minecraft.gameRenderer.getMainCamera();
+		Vec3 from = camera.position();
+		Vec3 direction = rayDirection(camera, px, py);
+		Vec3 to = from.add(direction.scale(128));
+		UUID nearest = null;
+		double nearestDist = Double.MAX_VALUE;
+		for (AreaGuiState.AreaEntry entry : state.areas()) {
+			for (AABB box : entry.boxes()) {
+				Optional<Vec3> hit = box.clip(from, to);
+				if (hit.isPresent()) {
+					double dist = hit.get().distanceToSqr(from);
+					if (dist < nearestDist) {
+						nearestDist = dist;
+						nearest = entry.uuid();
+					}
+				}
+			}
+		}
+		return nearest;
 	}
 
 	private void cycleFocus(boolean backward) {
@@ -1959,6 +2061,8 @@ public final class AreaGuiScreen extends Screen {
 		hoveredCard = null;
 		layerAlpha = 1F;
 		suppressHits = false;
+		commandSuggestionAnchorValid = false;
+		commandInputSuggestions.invalidateLayout();
 		clipX0 = 0F;
 		clipY0 = 0F;
 		clipX1 = width;
@@ -1993,12 +2097,14 @@ public final class AreaGuiScreen extends Screen {
 			lastMouseY = mouseY;
 		}
 		renderFrameSetup(graphics, mouseX, mouseY);
+		syncCommandSuggestions();
 		renderRightPanel();
 		if (leftMode != LeftMode.NONE || leftProgress > 0.002F) {
 			renderLeftPanel();
 		}
 		layerAlpha = 1F;
 		suppressHits = false;
+		renderCommandSuggestions();
 		toasts.render(graphics, font, width, mx, my, now, dt);
 		renderCameraHint();
 		syncPreview();
@@ -2039,13 +2145,26 @@ public final class AreaGuiScreen extends Screen {
 		if (g == null) {
 			return;
 		}
+		Hot hovered = null;
 		for (int i = hits.size() - 1; i >= 0; i--) {
 			Hot hot = hits.get(i);
 			if (hot.tooltip != null && hot.contains(mx, my)) {
-				g.setComponentTooltipForNextFrame(font, hot.tooltip, mx, my);
-				return;
+				hovered = hot;
+				break;
 			}
 		}
+		tooltip.render(
+				g,
+				font,
+				hovered != null ? hovered.id : null,
+				hovered != null ? hovered.tooltip : null,
+				hovered != null ? hovered.x : 0F,
+				hovered != null ? hovered.y : 0F,
+				hovered != null ? hovered.w : 0F,
+				hovered != null ? hovered.h : 0F,
+				width,
+				height,
+				dt);
 	}
 
 	private int a(int color) {
@@ -2543,6 +2662,13 @@ public final class AreaGuiScreen extends Screen {
 		if (rightW <= 0) {
 			return;
 		}
+		List<AreaGuiState.AreaEntry> selectedAreas = selectedEntries();
+		areaTagCounts.clear();
+		for (AreaGuiState.AreaEntry entry : selectedAreas) {
+			for (String tag : entry.tags()) {
+				areaTagCounts.merge(tag, 1, Integer::sum);
+			}
+		}
 		int pad = AreaGuiTheme.RIGHT_PANEL_PADDING;
 		float cw = rightW - pad * 2F;
 		float intro = introProgress;
@@ -2552,12 +2678,12 @@ public final class AreaGuiScreen extends Screen {
 		boolean compact = cw < 220F;
 		float btn = AreaGuiTheme.SMALL_CONTROL_HEIGHT;
 		boolean busy = AreaGuiStore.showsBusy();
-		boolean showSearch = state != null && state.areas().size() > 8;
+		boolean showSearch = state != null && selectedAreas.size() > 8;
 		String query = showSearch ? searchInput.value().trim().toLowerCase(Locale.ROOT) : "";
 		List<AreaGuiState.AreaEntry> filtered = null;
 		if (state != null) {
 			filtered = new ArrayList<>();
-			for (AreaGuiState.AreaEntry entry : state.areas()) {
+			for (AreaGuiState.AreaEntry entry : selectedAreas) {
 				if (matchesQuery(entry, query)) {
 					filtered.add(entry);
 				}
@@ -2617,7 +2743,7 @@ public final class AreaGuiScreen extends Screen {
 		float pillW = 0F;
 		String pillText = "";
 		if (state != null) {
-			pillText = String.valueOf(state.areas().size());
+			pillText = String.valueOf(selectedAreas.size());
 			pillW = font.width(pillText) + 10F;
 		}
 		float titleMax = Math.max(0F, toggleX - 6F - (state != null ? pillW + 6F : 0F) - cx - 4F);
@@ -2678,7 +2804,7 @@ public final class AreaGuiScreen extends Screen {
 			updateScroll(listScroll, 0F, listH);
 		} else {
 			if (filtered.isEmpty()) {
-				String emptyKey = state.areas().isEmpty() ? "loquat.gui.msg.noAreas" : "loquat.gui.empty.search";
+				String emptyKey = selectedAreas.isEmpty() ? "loquat.gui.msg.noAreas" : "loquat.gui.empty.search";
 				float emptyY = listY + (listH - font.lineHeight) / 2F;
 				textCentered(tr(emptyKey), listX + listW / 2F, emptyY, AreaGuiTheme.TEXT_MUTED);
 				updateScroll(listScroll, 0F, listH);
@@ -2738,11 +2864,6 @@ public final class AreaGuiScreen extends Screen {
 				false,
 				opsTip,
 				this::togglePaletteAll);
-		textCentered(
-				tr("loquat.gui.legend", LoquatKeyMappings.OPEN_WORKBENCH.getTranslatedKeyMessage().getString()),
-				cx + cw / 2F,
-				footerTop + 36F,
-				AreaGuiTheme.TEXT_MUTED);
 
 		layerAlpha = 1F;
 	}
@@ -2813,10 +2934,10 @@ public final class AreaGuiScreen extends Screen {
 		float textX = x + 15F;
 		float rightLimit = x + w - 31F;
 		String tagsText;
+		List<String> tags = orderedCardTags(entry);
 		if (entry.tags().isEmpty()) {
 			tagsText = tr("loquat.gui.card.noTags");
 		} else {
-			List<String> tags = entry.tags();
 			String summary;
 			if (tags.size() > 3) {
 				summary = String.join(", ", tags.subList(0, 2)) + " +" + (tags.size() - 2);
@@ -2826,7 +2947,30 @@ public final class AreaGuiScreen extends Screen {
 			tagsText = tr("loquat.command.list.more.tags", summary);
 		}
 		textTrunc("#" + entry.shortId(), textX, drawY + 9F, rightLimit - textX - 2F, AreaGuiTheme.TEXT);
-		textTrunc(tagsText, textX, drawY + 24F, rightLimit - textX - 2F, entry.tags().isEmpty() ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_SECONDARY);
+		int tagsColor = entry.tags().isEmpty() ? AreaGuiTheme.TEXT_MUTED : AreaGuiTheme.TEXT_SECONDARY;
+		if (tags.size() > 3) {
+			String visibleTags = tr("loquat.command.list.more.tags", String.join(", ", tags.subList(0, 2)));
+			String moreText = " +" + (tags.size() - 2);
+			float maxWidth = rightLimit - textX - 2F;
+			String shownTags = GuiDraw.truncate(font, visibleTags, Math.max(0, Math.round(maxWidth - font.width(moreText))));
+			text(shownTags, textX, drawY + 24F, tagsColor);
+			float moreX = textX + font.width(shownTags);
+			text(moreText, moreX, drawY + 24F, AreaGuiTheme.TEXT_MUTED);
+			List<String> hiddenTags = tags.subList(2, tags.size());
+			addHot(
+					"card:tags:" + entry.uuid(),
+					moreX,
+					drawY + 23F,
+					font.width(moreText),
+					font.lineHeight + 2F,
+					true,
+					false,
+					null,
+					List.of(Component.translatable("loquat.command.list.more.tags", String.join(", ", hiddenTags))),
+					null);
+		} else {
+			textTrunc(tagsText, textX, drawY + 24F, rightLimit - textX - 2F, tagsColor);
+		}
 
 		boolean busy = AreaGuiStore.showsBusy();
 		addHot(cardId, x, y, w, h, true, true, null, null, () -> onCardClicked(entry.uuid()));
@@ -2843,6 +2987,20 @@ public final class AreaGuiScreen extends Screen {
 				false,
 				false,
 				() -> unselect(entry.uuid()));
+	}
+
+	private List<String> orderedCardTags(AreaGuiState.AreaEntry entry) {
+		List<String> unique = new ArrayList<>();
+		List<String> shared = new ArrayList<>();
+		for (String tag : entry.tags()) {
+			if (areaTagCounts.getOrDefault(tag, 0) <= 1) {
+				unique.add(tag);
+			} else {
+				shared.add(tag);
+			}
+		}
+		unique.addAll(shared);
+		return unique;
 	}
 
 	// ---- Left panel ------------------------------------------------------------------------------
@@ -2932,9 +3090,10 @@ public final class AreaGuiScreen extends Screen {
 			return;
 		}
 
-		// Scrollable body (forms/confirms reserve a fixed footer under it).
-		boolean fixedFooter = (mode == LeftMode.FORM || mode == LeftMode.CONFIRM);
-		float bodyBottom = fixedFooter ? contentBottom - AreaGuiTheme.CONTROL_HEIGHT - 24F : contentBottom;
+		// Scrollable body (forms/confirms/details reserve a fixed footer under it).
+		boolean fixedFooter = (mode == LeftMode.FORM || mode == LeftMode.CONFIRM || mode == LeftMode.DETAILS);
+		float footerReserve = AreaGuiTheme.CONTROL_HEIGHT + (mode == LeftMode.DETAILS ? 10F : 24F);
+		float bodyBottom = fixedFooter ? contentBottom - footerReserve : contentBottom;
 		ScrollState scrollState = scroll("left");
 		float viewportH = bodyBottom - bodyTop;
 		float bodyCx = cx + pageShift;
@@ -2975,7 +3134,11 @@ public final class AreaGuiScreen extends Screen {
 		}
 
 		if (fixedFooter) {
-			renderFormFooter(cx, cw, contentBottom, mode, closing);
+			if (mode == LeftMode.DETAILS) {
+				renderDetailsFooter(cx, cw, contentBottom, closing);
+			} else {
+				renderFormFooter(cx, cw, contentBottom, mode, closing);
+			}
 		}
 
 		layerAlpha = 1F;
@@ -3046,7 +3209,13 @@ public final class AreaGuiScreen extends Screen {
 		for (int i = 0; i < actions.size(); i++) {
 			int col = i % cols;
 			int row = i / cols;
-			drawDetailsActionTile(actions.get(i), cx + col * (tileW + tileGap), y + row * (tileH + tileGap), tileW, tileH, busy);
+			drawDetailsActionTile(
+					actions.get(i),
+					cx + col * (tileW + tileGap),
+					y + row * (tileH + tileGap),
+					tileW,
+					tileH,
+					busy);
 		}
 		y += ((actions.size() + cols - 1) / cols) * (tileH + tileGap) - tileGap + 14F;
 
@@ -3093,25 +3262,7 @@ public final class AreaGuiScreen extends Screen {
 				cx + 18F,
 				y,
 				entry.hasAttachedData() ? AreaGuiTheme.INFO : AreaGuiTheme.TEXT_MUTED);
-		y += 20F;
-
-		List<Component> pendingTip = List.of(tc("loquat.gui.reason.pending"));
-		drawButton(
-				"details:unselect",
-				cx,
-				y,
-				cw,
-				AreaGuiTheme.CONTROL_HEIGHT,
-				tr("loquat.gui.button.removeFromSelection"),
-				UiIcon.MINUS,
-				null,
-				STYLE_SECONDARY,
-				!busy,
-				false,
-				busy ? pendingTip : null,
-				() -> unselect(entry.uuid()));
-		y += AreaGuiTheme.CONTROL_HEIGHT;
-		return y + 4F;
+		return y + 13F;
 	}
 
 	private void drawDetailsActionTile(OpKind op, float x, float y, float w, float h, boolean busy) {
@@ -3312,6 +3463,8 @@ public final class AreaGuiScreen extends Screen {
 		if (activeInput != null && isCommandsInput(activeInput)) {
 			activeInput = null;
 		}
+		commandInputSuggestions.reset();
+		commandSuggestionAnchorValid = false;
 		commandsArea = null;
 		commandsFilter = CommandsFilter.ALL;
 		commandsGroup = -1;
@@ -3348,6 +3501,8 @@ public final class AreaGuiScreen extends Screen {
 		activeInput = null;
 		focusedId = null;
 		errorBanner = null;
+		commandInputSuggestions.reset();
+		commandSuggestionAnchorValid = false;
 		resetScroll("left");
 	}
 
@@ -3389,6 +3544,8 @@ public final class AreaGuiScreen extends Screen {
 		}
 		activeInput = null;
 		focusedId = null;
+		commandInputSuggestions.reset();
+		commandSuggestionAnchorValid = false;
 	}
 
 	private void setCommandPosFields(Vec3 pos) {
@@ -3449,6 +3606,22 @@ public final class AreaGuiScreen extends Screen {
 			}
 		}
 		return null;
+	}
+
+	@Nullable
+	private TextInput activeCommandInput() {
+		if (activeInput == null) {
+			return null;
+		}
+		CommandRow row = commandRowOf(activeInput);
+		return row == null ? null : row.input;
+	}
+
+	private void syncCommandSuggestions() {
+		boolean enabled = leftMode == LeftMode.COMMANDS && leftDrawMode == LeftMode.COMMANDS &&
+				modalMessageKey == null && !AreaGuiStore.isBusy() && !closed &&
+				leftPageProgress >= 1F;
+		commandInputSuggestions.update(activeCommandInput(), enabled);
 	}
 
 	private boolean isCommandsInputDirty() {
@@ -4522,10 +4695,117 @@ public final class AreaGuiScreen extends Screen {
 		if (isFocused(id) && enabled) {
 			focusRing(x - 1F, y - 1F, w + 2F, h + 2F);
 		}
+		if (focused && commandRowOf(input) != null && y + h > clipY0 && y < clipY1) {
+			commandSuggestionAnchorValid = true;
+			commandSuggestionAnchorX = x;
+			commandSuggestionAnchorY = y;
+			commandSuggestionAnchorW = w;
+			commandSuggestionAnchorH = h;
+		}
 		addHot(id, x, y, w, h, enabled, true, input, null, null);
 		if (focused) {
 			enterAction = onEnter;
 		}
+	}
+
+	private void renderCommandSuggestions() {
+		if (leftMode != LeftMode.COMMANDS || leftDrawMode != LeftMode.COMMANDS || modalMessageKey != null ||
+				AreaGuiStore.isBusy() || !commandSuggestionAnchorValid || !commandInputSuggestions.isOpen()) {
+			commandInputSuggestions.invalidateLayout();
+			return;
+		}
+		List<Suggestion> suggestions = commandInputSuggestions.suggestions();
+		int total = suggestions.size();
+		float maxTextW = 0F;
+		for (Suggestion suggestion : suggestions) {
+			maxTextW = Math.max(maxTextW, font.width(suggestion.getText()));
+		}
+		float belowY = commandSuggestionAnchorY + commandSuggestionAnchorH + 3F;
+		float belowSpace = height - 4F - belowY;
+		float aboveSpace = commandSuggestionAnchorY - 3F - 4F;
+		int belowRows = Math.max(0, (int) Math.floor(belowSpace / COMMAND_SUGGESTION_ROW_HEIGHT));
+		int aboveRows = Math.max(0, (int) Math.floor(aboveSpace / COMMAND_SUGGESTION_ROW_HEIGHT));
+		int wantedRows = Math.min(COMMAND_SUGGESTION_MAX_ROWS, total);
+		boolean openBelow = belowRows >= wantedRows || belowRows >= aboveRows;
+		int availableRows = openBelow ? belowRows : aboveRows;
+		int rows = Math.min(wantedRows, Math.max(1, availableRows));
+		float popupH = rows * COMMAND_SUGGESTION_ROW_HEIGHT + COMMAND_SUGGESTION_PADDING * 2F;
+		float y = openBelow ? belowY : commandSuggestionAnchorY - 3F - popupH;
+		y = clamp(y, 4F, Math.max(4F, height - 4F - popupH));
+		boolean scrollable = total > rows;
+		float maxW = Math.max(24F, Math.min(340F, width - 8F));
+		float desiredW = Math.max(commandSuggestionAnchorW,
+				maxTextW + 16F + (scrollable ? 14F : 0F));
+		float w = Math.min(desiredW, maxW);
+		float x = clamp(commandSuggestionAnchorX, 4F, Math.max(4F, width - 4F - w));
+		commandInputSuggestions.setLayout(
+				x,
+				y,
+				w,
+				popupH,
+				COMMAND_SUGGESTION_PADDING,
+				COMMAND_SUGGESTION_ROW_HEIGHT,
+				rows);
+		int offset = commandInputSuggestions.offset();
+		int selected = commandInputSuggestions.selectedIndex();
+		layerAlpha = 1F;
+		suppressHits = false;
+		elevation(x, y, w, popupH, AreaGuiTheme.CARD_RADIUS, 1F);
+		box(x, y, w, popupH, AreaGuiTheme.CARD_RADIUS, AreaGuiTheme.PANEL_RAISED);
+		float[] oldClip = clip(x, y, x + w, y + popupH);
+		float textW = Math.max(8F, w - 16F - (scrollable ? 14F : 0F));
+		for (int i = 0; i < rows; i++) {
+			int index = offset + i;
+			Suggestion suggestion = suggestions.get(index);
+			float rowY = y + COMMAND_SUGGESTION_PADDING + i * COMMAND_SUGGESTION_ROW_HEIGHT;
+			String id = "commands:suggest:" + index;
+			float hov = hover(id, x + 2F, rowY, w - 4F, COMMAND_SUGGESTION_ROW_HEIGHT, true);
+			boolean isSelected = index == selected;
+			if (isSelected || hov > 0.01F) {
+				int bg = isSelected
+						? GuiDraw.mix(AreaGuiTheme.ACCENT_SOFT, AreaGuiTheme.ACCENT_SOFT_HOVER, hov)
+						: GuiDraw.withAlpha(AreaGuiTheme.CONTROL_HOVER, hov);
+				box(x + 2F, rowY, w - 4F, COMMAND_SUGGESTION_ROW_HEIGHT, 4F, bg);
+			}
+			if (isSelected) {
+				box(
+						x + 2F,
+						rowY + 2F,
+						2F,
+						COMMAND_SUGGESTION_ROW_HEIGHT - 4F,
+						1F,
+						AreaGuiTheme.ACCENT);
+			}
+			String shown = GuiDraw.truncate(font, suggestion.getText(), Math.max(0, Math.round(textW)));
+			text(
+					shown,
+					x + 9F,
+					rowY + Math.round((COMMAND_SUGGESTION_ROW_HEIGHT - 9F) / 2F),
+					isSelected ? AreaGuiTheme.TEXT :
+							GuiDraw.mix(AreaGuiTheme.TEXT_SECONDARY, AreaGuiTheme.TEXT, hov));
+			List<Component> tooltip = suggestion.getTooltip() == null ? null :
+					List.of(ComponentUtils.fromMessage(suggestion.getTooltip()));
+			addHot(
+					id,
+					x + 2F,
+					rowY,
+					w - 4F,
+					COMMAND_SUGGESTION_ROW_HEIGHT,
+					true,
+					false,
+					null,
+					tooltip,
+					null);
+		}
+		if (scrollable) {
+			if (offset > 0) {
+				icon(UiIcon.CHEVRON_UP, x + w - 14F, y + 1F, AreaGuiTheme.TEXT_SECONDARY);
+			}
+			if (offset + rows < total) {
+				icon(UiIcon.CHEVRON_DOWN, x + w - 14F, y + popupH - 12F, AreaGuiTheme.TEXT_SECONDARY);
+			}
+		}
+		unclip(oldClip);
 	}
 
 	@Nullable
@@ -5393,6 +5673,31 @@ public final class AreaGuiScreen extends Screen {
 		if (!closing && activeInput == null && focusedId == null && formSubmitEnabled && !busy && formSubmitAction != null) {
 			defaultEnterAction = formSubmitAction;
 		}
+	}
+
+	private void renderDetailsFooter(float cx, float cw, float contentBottom, boolean closing) {
+		AreaGuiState.AreaEntry entry = findEntry(focusedArea);
+		if (entry == null) {
+			return;
+		}
+		boolean busy = AreaGuiStore.showsBusy();
+		boolean selected = entry.selected();
+		float footerY = contentBottom - AreaGuiTheme.CONTROL_HEIGHT;
+		List<Component> pendingTip = List.of(tc("loquat.gui.reason.pending"));
+		drawButton(
+				"details:unselect",
+				cx,
+				footerY,
+				cw,
+				AreaGuiTheme.CONTROL_HEIGHT,
+				tr(selected ? "loquat.gui.button.removeFromSelection" : "loquat.gui.button.addToSelection"),
+				selected ? UiIcon.MINUS : UiIcon.PLUS,
+				null,
+				STYLE_SECONDARY,
+				!busy && !closing,
+				false,
+				busy ? pendingTip : null,
+				selected ? () -> unselect(entry.uuid()) : () -> select(entry.uuid()));
 	}
 
 	// ---- Utilities -------------------------------------------------------------------------------

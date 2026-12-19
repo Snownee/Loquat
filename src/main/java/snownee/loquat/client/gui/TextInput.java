@@ -74,6 +74,15 @@ final class TextInput {
 		selectAll = false;
 	}
 
+	void setCursor(int cursor) {
+		int clamped = Math.max(0, Math.min(cursor, value.length()));
+		if (clamped > 0 && clamped < value.length() && Character.isLowSurrogate(value.charAt(clamped))) {
+			clamped--;
+		}
+		this.cursor = clamped;
+		selectAll = false;
+	}
+
 	boolean charTyped(int codepoint) {
 		if (!filter.test(codepoint)) {
 			return false;

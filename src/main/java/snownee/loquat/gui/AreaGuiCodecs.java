@@ -55,6 +55,7 @@ final class AreaGuiCodecs {
 	static final int ACTION_REMOVE_COMMAND = 18;
 	static final int ACTION_MOVE_COMMAND = 19;
 	static final int ACTION_SET_COMMAND_GROUP_TRIGGER = 20;
+	static final int ACTION_SELECT = 21;
 
 	static final StreamCodec<ByteBuf, String> STRING_CODEC = ByteBufCodecs.stringUtf8(512);
 	static final StreamCodec<ByteBuf, String> KEY_CODEC = ByteBufCodecs.stringUtf8(256);

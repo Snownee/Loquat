@@ -56,6 +56,11 @@ public class LoquatClient {
 	private static final float SELECTION_PULSE_AMPLITUDE = 0.12F;
 	private static final float FORCEFIELD_FADE_RATE = 14F;
 	private static final float FORCEFIELD_PULSE_GAIN = 0.8F;
+	private static final float OUTLINE_ECHO_LIFETIME = 0.5F;
+	private static final float OUTLINE_ECHO_INTERVAL = 1.5F;
+	private static final float OUTLINE_ECHO_SPAWN_INTERVAL = 0.15F;
+	private static final double OUTLINE_ECHO_DISTANCE = 0.5;
+	private static final int OUTLINE_ECHO_COUNT = 3;
 	public final Map<UUID, RenderDebugData> normalOutlines = Maps.newConcurrentMap();
 	public final Map<UUID, RenderDebugData> highlightOutlines = Maps.newConcurrentMap();
 	public final Map<Area.Type<?>, BiConsumer<RenderDebugContext, RenderDebugData>> renderers = Maps.newHashMap();
@@ -65,6 +70,7 @@ public class LoquatClient {
 	private final List<String> recentZoneNames = Lists.newArrayList();
 	private final Map<UUID, AimAnimation> aimAnimations = Maps.newHashMap();
 	private final Map<UUID, OutlineAnimation> outlineAnimations = Maps.newHashMap();
+	private final List<OutlineEchoAnimation> outlineEchoAnimations = Lists.newArrayList();
 	private final Set<UUID> dragVisited = Sets.newHashSet();
 	private final List<SelectedForcefield> selectedForcefields = Lists.newArrayList();
 	@Nullable
@@ -205,6 +211,7 @@ public class LoquatClient {
 			clearDebugAreas();
 		}
 		lastDimension = level.dimension();
+		outlineEchoAnimations.removeIf(anim -> anim.update(dt));
 		selectedForcefields.clear();
 		SelectionManager selectionManager = SelectionManager.of(player);
 		updateAim(player, selectionManager, time, dt);
@@ -212,7 +219,7 @@ public class LoquatClient {
 		List<PosSelection> selections = selectionManager.getSelections();
 		Map<UUID, RenderDebugData> outlines = highlightOutlines.isEmpty() ? normalOutlines : highlightOutlines;
 		GuiPreviewRenderer.render();
-		if (outlines.isEmpty() && selections.isEmpty() && aimAnimations.isEmpty()) {
+		if (outlines.isEmpty() && selections.isEmpty() && aimAnimations.isEmpty() && outlineEchoAnimations.isEmpty()) {
 			return;
 		}
 		var context = new RenderDebugContext(time);
@@ -224,6 +231,9 @@ public class LoquatClient {
 		}
 		if (!aimAnimations.isEmpty()) {
 			renderAimAreas(animationSeconds);
+		}
+		if (!outlineEchoAnimations.isEmpty()) {
+			renderOutlineEchoes();
 		}
 	}
 
@@ -460,6 +470,45 @@ public class LoquatClient {
 		}
 	}
 
+	public void playOutlineEcho(List<Area> areas, float duration) {
+		for (Area area : areas) {
+			outlineEchoAnimations.add(new OutlineEchoAnimation(area, duration));
+		}
+	}
+
+	private void renderOutlineEchoes() {
+		Vec3 cameraPos = Minecraft.getInstance().gameRenderer.getMainCamera().position();
+		for (OutlineEchoAnimation anim : outlineEchoAnimations) {
+			Area area = anim.area;
+			if (area.distanceToSqr(cameraPos) > 128 * 128) {
+				continue;
+			}
+			AABBArea boxArea = (AABBArea) area;
+			int rgb = AreaOutlineColors.unselected(area.getOutlineColor());
+			int red = (rgb >> 16) & 0xFF;
+			int green = (rgb >> 8) & 0xFF;
+			int blue = rgb & 0xFF;
+			for (OutlineEchoBatch batch : anim.batches) {
+				for (OutlineEchoWave wave : batch.waves) {
+					float progress = wave.age / OUTLINE_ECHO_LIFETIME;
+					float fade = (1F - progress) * (1F - progress);
+					float width = wave.index == 0 ? 2.0F : 1.6F - wave.index * 0.08F;
+					emitOutlineEcho(boxArea, red, green, blue, fade, width, echoInflate(progress));
+				}
+			}
+		}
+	}
+
+	private static double echoInflate(float progress) {
+		float easeOut = 1F - (1F - progress) * (1F - progress);
+		return BASE_INFLATE + OUTLINE_ECHO_DISTANCE * easeOut;
+	}
+
+	private static void emitOutlineEcho(AABBArea area, int red, int green, int blue, float alpha, float width, double inflate) {
+		int color = ARGB.color(Math.round(Math.max(0F, Math.min(1F, alpha)) * 255F), red, green, blue);
+		emitBox(area, GizmoStyle.stroke(color, width), inflate);
+	}
+
 	private static float smooth(float t) {
 		return t * t * (3F - 2F * t);
 	}
@@ -481,6 +530,7 @@ public class LoquatClient {
 		highlightOutlines.clear();
 		aimAnimations.clear();
 		outlineAnimations.clear();
+		outlineEchoAnimations.clear();
 		AreaGuiPreview.reset();
 		endAimDrag();
 		aimedArea = null;
@@ -597,6 +647,67 @@ public class LoquatClient {
 			int green = Math.round(Math.max(0F, Math.min(1F, g)) * 255F);
 			int blue = Math.round(Math.max(0F, Math.min(1F, b)) * 255F);
 			return (red << 16) | (green << 8) | blue;
+		}
+	}
+
+	private static final class OutlineEchoAnimation {
+		private final Area area;
+		private final List<OutlineEchoBatch> batches = Lists.newArrayList();
+		private float playTimeLeft;
+		private float nextBatchIn;
+
+		private OutlineEchoAnimation(Area area, float duration) {
+			this.area = area;
+			this.playTimeLeft = duration;
+		}
+
+		private boolean update(float dt) {
+			batches.removeIf(batch -> batch.update(dt));
+			if (playTimeLeft > 0F) {
+				while (nextBatchIn <= 0F) {
+					batches.add(new OutlineEchoBatch());
+					nextBatchIn += OUTLINE_ECHO_INTERVAL;
+				}
+				nextBatchIn -= dt;
+				playTimeLeft -= dt;
+			}
+			return playTimeLeft <= 0F && batches.isEmpty();
+		}
+	}
+
+	private static final class OutlineEchoBatch {
+		private final List<OutlineEchoWave> waves = Lists.newArrayList();
+		private int emitted;
+		private float nextSpawnIn;
+
+		private OutlineEchoBatch() {
+			spawnWave();
+			nextSpawnIn = OUTLINE_ECHO_SPAWN_INTERVAL;
+		}
+
+		private void spawnWave() {
+			waves.add(new OutlineEchoWave(emitted++));
+		}
+
+		private boolean update(float dt) {
+			waves.removeIf(wave -> (wave.age += dt) >= OUTLINE_ECHO_LIFETIME);
+			if (emitted < OUTLINE_ECHO_COUNT) {
+				nextSpawnIn -= dt;
+				while (emitted < OUTLINE_ECHO_COUNT && nextSpawnIn <= 0F) {
+					spawnWave();
+					nextSpawnIn += OUTLINE_ECHO_SPAWN_INTERVAL;
+				}
+			}
+			return emitted >= OUTLINE_ECHO_COUNT && waves.isEmpty();
+		}
+	}
+
+	private static final class OutlineEchoWave {
+		private final int index;
+		private float age;
+
+		private OutlineEchoWave(int index) {
+			this.index = index;
 		}
 	}
 

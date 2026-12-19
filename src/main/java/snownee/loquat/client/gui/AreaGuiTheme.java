@@ -29,6 +29,9 @@ public final class AreaGuiTheme {
 	public static final int TEXT_MUTED = 0xFF8192A6;
 	public static final int TEXT_DISABLED = 0xFF546377;
 	public static final int TEXT_ON_ACCENT = 0xFF152231;
+	public static final int TOOLTIP_BACKGROUND = 0xFC162231;
+	public static final int TOOLTIP_BORDER = 0x40D8E5F3;
+	public static final int TOOLTIP_TEXT = TEXT;
 
 	// Semantics. The cool frost accent carries selection and primary emphasis; per-area outline colours stay
 	// on their own cards and swatches so the interface itself reads as one restrained blue-grey palette.
@@ -62,14 +65,20 @@ public final class AreaGuiTheme {
 	public static final int CARD_HEIGHT = 42;
 	public static final int CARD_GAP = 6;
 	public static final int HEADER_HEIGHT = 44;
-	public static final int FOOTER_HEIGHT = 48;
+	public static final int FOOTER_HEIGHT = 36;
 	public static final int SCROLLBAR_WIDTH = 3;
 	public static final int TOOLTIP_MAX_WIDTH = 220;
+	public static final int TOOLTIP_PADDING_X = 8;
+	public static final int TOOLTIP_PADDING_Y = 6;
+	public static final int TOOLTIP_LINE_GAP = 2;
+	public static final int TOOLTIP_GAP = 6;
+	public static final int TOOLTIP_MARGIN = 4;
 
 	// Motion (milliseconds). All motion helpers use real elapsed time, never tick counts.
 	public static final long MOTION_FAST = 110L;
 	public static final long MOTION_NORMAL = 180L;
 	public static final long MOTION_SLOW = 240L;
+	public static final long TOOLTIP_FADE = 90L;
 	public static final float PANEL_SLIDE = 18F;
 	public static final float TOAST_LIFETIME = 3400F;
 	public static final float TOAST_FADE = 180F;

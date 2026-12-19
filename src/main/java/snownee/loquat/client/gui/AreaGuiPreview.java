@@ -26,8 +26,11 @@ public final class AreaGuiPreview {
 	}
 
 	public static void set(AreaGuiState state, @Nullable UUID focused) {
-		List<PreviewArea> areas = new ArrayList<>(state.areas().size());
+		List<PreviewArea> areas = new ArrayList<>();
 		for (AreaGuiState.AreaEntry entry : state.areas()) {
+			if (!entry.selected() && !entry.uuid().equals(focused)) {
+				continue;
+			}
 			Integer outlineColor = entry.outlineColor() < 0 ? null : entry.outlineColor();
 			int selectedRgb = AreaOutlineColors.selected(outlineColor);
 			List<AABB> boxes = entry.boxes().stream().map(box -> box.inflate(BOX_INFLATE)).toList();

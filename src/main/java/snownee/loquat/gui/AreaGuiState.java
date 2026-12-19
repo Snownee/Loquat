@@ -84,6 +84,7 @@ public record AreaGuiState(
 
 	public record AreaEntry(
 			UUID uuid,
+			boolean selected,
 			int outlineColor,
 			List<AABB> boxes,
 			List<String> tags,
@@ -97,6 +98,7 @@ public record AreaGuiState(
 			@Override
 			public AreaEntry decode(RegistryFriendlyByteBuf buf) {
 				UUID uuid = AreaGuiCodecs.UUID_CODEC.decode(buf);
+				boolean selected = ByteBufCodecs.BOOL.decode(buf);
 				int outlineColor = ByteBufCodecs.VAR_INT.decode(buf);
 				List<AABB> boxes = List.copyOf(AreaGuiCodecs.decodeList(
 						buf,
@@ -113,6 +115,7 @@ public record AreaGuiState(
 				AreaCommandConfig commands = AreaCommandConfig.STREAM_CODEC.decode(buf);
 				return new AreaEntry(
 						uuid,
+						selected,
 						outlineColor,
 						boxes,
 						tags,
@@ -126,6 +129,7 @@ public record AreaGuiState(
 			@Override
 			public void encode(RegistryFriendlyByteBuf buf, AreaEntry entry) {
 				AreaGuiCodecs.UUID_CODEC.encode(buf, entry.uuid());
+				ByteBufCodecs.BOOL.encode(buf, entry.selected());
 				ByteBufCodecs.VAR_INT.encode(buf, entry.outlineColor());
 				AreaGuiCodecs.encodeList(buf, entry.boxes(), AreaGuiCodecs.MAX_BOXES, AreaGuiCodecs.BOX_CODEC);
 				AreaGuiCodecs.encodeList(buf, entry.tags(), AreaGuiCodecs.MAX_TAGS, AreaGuiCodecs.STRING_CODEC);
