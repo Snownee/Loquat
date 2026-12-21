@@ -38,8 +38,12 @@ public final class WorldRenderer {
 	}
 
 	public static void billboardText(String text, Vec3 pos, int color, float scale) {
+		// 1.20.1's DebugRenderer.renderFloatingText adds the billboard rotation itself but expects the passed pose
+		// stack to already carry the level's camera rotation (vanilla debug renderers pass the level pose stack).
+		// Passing an identity stack leaves the text in unrotated world space, so it projects to the wrong screen
+		// position whenever the camera is not looking along the world axes.
 		DebugRenderer.renderFloatingText(
-				new PoseStack(),
+				viewPoseStack(),
 				bufferSource(),
 				text,
 				pos.x,
@@ -56,12 +60,18 @@ public final class WorldRenderer {
 		// On 1.20.1 the level pose stack passed to RenderLevelStageEvent carries the camera rotation and geometry
 		// vertices are camera-relative. At the stages where the gizmos are emitted (before the clouds/weather pass)
 		// RenderSystem's model view matrix is still identity, so reproduce the camera rotation here.
+		PoseStack poseStack = viewPoseStack();
 		CameraView camera = CameraView.current();
 		Vec3 cameraPos = camera.position();
+		poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
+		return poseStack;
+	}
+
+	private static PoseStack viewPoseStack() {
+		CameraView camera = CameraView.current();
 		PoseStack poseStack = new PoseStack();
 		poseStack.mulPose(Axis.XP.rotationDegrees(camera.xRot()));
 		poseStack.mulPose(Axis.YP.rotationDegrees(camera.yRot() + 180.0F));
-		poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
 		return poseStack;
 	}
 

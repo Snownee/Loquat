@@ -1740,12 +1740,18 @@ public final class AreaGuiScreen extends LoquatScreen {
 
 	@Override
 	public void mouseMoved(double x, double y) {
+		double dx = x - lastMouseX;
+		double dy = y - lastMouseY;
+		lastMouseX = x;
+		lastMouseY = y;
 		if (closed || closing || !AreaGuiCamera.isCapturing()) {
 			return;
 		}
-		var mouse = minecraft.mouseHandler;
-		double dx = mouse.getXVelocity();
-		double dy = mouse.getYVelocity();
+		// 1.20.1's MouseHandler only accumulates its mouse velocity while the cursor is grabbed, which never happens
+		// while a screen is open, so derive the raw window-space delta from the GUI-scaled cursor position instead.
+		var window = minecraft.getWindow();
+		dx *= (double) window.getScreenWidth() / window.getGuiScaledWidth();
+		dy *= (double) window.getScreenHeight() / window.getGuiScaledHeight();
 		cameraDragDistance += (float) Math.hypot(dx, dy);
 		AreaGuiCamera.look(dx, dy);
 	}
